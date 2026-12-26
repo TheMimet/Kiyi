@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Kiyi;
+
+public enum IslandStyle { Centik, Ada }
+public enum IdleContent { SaatVeTarih, Saat, Cizgi, Gizli }
+public enum MonitorChoice { AnaEkran, ImleciTakipEt }
+public enum DockEdge { Alt, Ust, Sol, Sag }
+public enum DockAlign { Bas, Orta, Son }
+public enum DockShape { Yuzen, TamGenislik }
+public enum StartMode { Kiyi, Windows }
+public enum BannerMode { Windows, Tasi, Gizle }
+public enum Corner { SolUst, OrtaUst, SagUst, SolAlt, OrtaAlt, SagAlt }
+
+public sealed class PinnedApp
+{
+    public string Name { get; set; } = "";
+    /// <summary>Exe yolu (varsa). Çalışan pencerelerle eşleştirmek için.</summary>
+    public string Path { get; set; } = "";
+    /// <summary>Uygulama kimliği (AUMID, varsa). Başlatmak için.</summary>
+    public string AppId { get; set; } = "";
+}
+
+public sealed class Appearance
+{
+    public string Theme { get; set; } = "Gece";
+    public string Background { get; set; } = "#101216";
+    public string Text { get; set; } = "#F4F3EF";
+    public string Accent { get; set; } = "#F2B45C";
+    public bool UseWindowsAccent { get; set; }
+    public double Opacity { get; set; } = 0.94;
+    public string Font { get; set; } = "Segoe UI Variable Text";
+    public double Scale { get; set; } = 1.0;
+    public double AnimationSpeed { get; set; } = 1.0;
+}
+
+public sealed class IslandOptions
+{
+    public bool Enabled { get; set; } = true;
+    public IslandStyle Style { get; set; } = IslandStyle.Centik;
+    public IdleContent Idle { get; set; } = IdleContent.SaatVeTarih;
+    public MonitorChoice Monitor { get; set; } = MonitorChoice.AnaEkran;
+    public double Width { get; set; } = 200;
+    public double Height { get; set; } = 34;
+    public double Radius { get; set; } = 16;
+    /// <summary>Merkezden yatay kayma, -100..100 (%).</summary>
+    public double Offset { get; set; }
+    public bool OpenOnHover { get; set; } = true;
+    public int HoverDelayMs { get; set; } = 140;
+    public bool ThinWhenMaximized { get; set; } = true;
+    public bool HideInFullscreen { get; set; } = true;
+    public bool ShowMedia { get; set; } = true;
+    public bool Clock24h { get; set; } = true;
+    public bool ShowSeconds { get; set; }
+    public bool VolumePopup { get; set; } = true;
+    public List<string> Pages { get; set; } = new(IslandPages.All);
+}
+
+public static class IslandPages
+{
+    public static readonly string[] All = { "muzik", "bildirim", "takvim", "notlar", "zamanlayici", "pano", "raf", "kontrol" };
+    public static string Title(string id) => id switch
+    {
+        "muzik" => "Müzik", "bildirim" => "Bildirimler", "takvim" => "Takvim", "notlar" => "Notlar",
+        "zamanlayici" => "Zamanlayıcı", "pano" => "Pano", "raf" => "Dosya rafı", "kontrol" => "Hızlı ayarlar", _ => id
+    };
+    public static string Icon(string id) => id switch
+    {
+        "muzik" => "music", "bildirim" => "bell", "takvim" => "calendar", "notlar" => "notebook-pen",
+        "zamanlayici" => "timer", "pano" => "clipboard", "raf" => "folder-open", _ => "sliders-horizontal"
+    };
+}
+
+public sealed class DockOptions
+{
+    /// <summary>Kapalıyken Windows'un kendi görev çubuğuna hiç dokunulmaz.</summary>
+    public bool Enabled { get; set; }
+    public DockEdge Edge { get; set; } = DockEdge.Alt;
+    public DockAlign Align { get; set; } = DockAlign.Orta;
+    public DockShape Shape { get; set; } = DockShape.Yuzen;
+    public double IconSize { get; set; } = 30;
+    public double Padding { get; set; } = 8;
+    public double Radius { get; set; } = 18;
+    public double Gap { get; set; } = 8;
+    public bool Magnify { get; set; } = true;
+    public double MagnifyAmount { get; set; } = 1.35;
+    public bool AutoHide { get; set; }
+    public bool AllMonitors { get; set; }
+    public bool ShowLabels { get; set; }
+    public bool ShowStart { get; set; } = true;
+    public bool ShowClock { get; set; } = true;
+    public bool ShowVolume { get; set; } = true;
+    public bool ShowNetwork { get; set; } = true;
+    public bool ShowBattery { get; set; } = true;
+    public bool ShowBell { get; set; } = true;
+    public bool ShowTrayButton { get; set; } = true;
+    public bool ShowDesktopButton { get; set; } = true;
+    public List<PinnedApp> Pins { get; set; } = new();
+    public bool PinsSeeded { get; set; }
+}
+
+public sealed class StartOptions
+{
+    public StartMode Mode { get; set; } = StartMode.Kiyi;
+    public double Width { get; set; } = 560;
+    public double Height { get; set; } = 600;
+    public int Columns { get; set; } = 6;
+    public bool WebSearch { get; set; } = true;
+    public List<PinnedApp> Pins { get; set; } = new();
+}
+
+public sealed class NotificationOptions
+{
+    public bool ShowInIsland { get; set; } = true;
+    public double Seconds { get; set; } = 5;
+    public bool HideContent { get; set; }
+    public bool Quiet { get; set; }
+    public BannerMode WindowsBanner { get; set; } = BannerMode.Windows;
+    public Corner BannerCorner { get; set; } = Corner.SagUst;
+    public List<string> MutedApps { get; set; } = new();
+}
+
+public sealed class HotkeyOptions
+{
+    public string Search { get; set; } = "Alt+Space";
+    public string Island { get; set; } = "Ctrl+Shift+Space";
+}
+
+public sealed class Settings
+{
+    public int Version { get; set; } = 1;
+    public bool FirstRunDone { get; set; }
+    public Appearance Look { get; set; } = new();
+    public IslandOptions Island { get; set; } = new();
+    public DockOptions Dock { get; set; } = new();
+    public StartOptions Start { get; set; } = new();
+    public NotificationOptions Notifications { get; set; } = new();
+    public HotkeyOptions Hotkeys { get; set; } = new();
+
+    /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
+    public void Normalize()
+    {
+        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new();
+        Look.Background = Hex(Look.Background, "#101216"); Look.Text = Hex(Look.Text, "#F4F3EF"); Look.Accent = Hex(Look.Accent, "#F2B45C");
+        Look.Opacity = Clamp(Look.Opacity, .3, 1, .94);
+        Look.Scale = Clamp(Look.Scale, .8, 1.5, 1);
+        Look.AnimationSpeed = Clamp(Look.AnimationSpeed, .5, 3, 1);
+        if (string.IsNullOrWhiteSpace(Look.Font)) Look.Font = "Segoe UI Variable Text";
+        Island.Width = Clamp(Island.Width, 90, 420, 200);
+        Island.Height = Clamp(Island.Height, 22, 60, 34);
+        Island.Radius = Clamp(Island.Radius, 0, 30, 16);
+        Island.Offset = Clamp(Island.Offset, -100, 100, 0);
+        Island.HoverDelayMs = Math.Clamp(Island.HoverDelayMs, 0, 1000);
+        Island.Pages = (Island.Pages ?? new()).Where(p => IslandPages.All.Contains(p)).Distinct().ToList();
+        if (Island.Pages.Count == 0) Island.Pages = new(IslandPages.All);
+        Dock.IconSize = Clamp(Dock.IconSize, 18, 64, 30);
+        Dock.Padding = Clamp(Dock.Padding, 2, 24, 8);
+        Dock.Radius = Clamp(Dock.Radius, 0, 40, 18);
+        Dock.Gap = Clamp(Dock.Gap, 0, 40, 8);
+        Dock.MagnifyAmount = Clamp(Dock.MagnifyAmount, 1, 2, 1.35);
+        Dock.Pins = CleanPins(Dock.Pins); Start.Pins = CleanPins(Start.Pins);
+        Start.Width = Clamp(Start.Width, 420, 900, 560);
+        Start.Height = Clamp(Start.Height, 400, 900, 600);
+        Start.Columns = Math.Clamp(Start.Columns, 4, 9);
+        Notifications.Seconds = Clamp(Notifications.Seconds, 2, 20, 5);
+        Notifications.MutedApps ??= new();
+        Hotkeys.Search ??= ""; Hotkeys.Island ??= "";
+    }
+
+    static List<PinnedApp> CleanPins(List<PinnedApp>? l) =>
+        (l ?? new()).Where(p => p != null && (!string.IsNullOrEmpty(p.Path) || !string.IsNullOrEmpty(p.AppId))).ToList();
+
+    static double Clamp(double v, double lo, double hi, double dflt) => double.IsFinite(v) ? Math.Clamp(v, lo, hi) : dflt;
+
+    public static bool IsHex(string? s) => s is { Length: 7 } && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit);
+    static string Hex(string? s, string dflt) => IsHex(s) ? s! : dflt;
+}
+
+public static class SettingsStore
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public static string Folder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kiyi");
+    static string File_ => Path.Combine(Folder, "ayarlar.json");
+
+    public static Settings Current { get; private set; } = new();
+    public static event Action? Changed;
+
+    public static void Load()
+    {
+        Current = ReadJson<Settings>(File_) ?? new Settings();
+        Current.Normalize();
+    }
+
+    /// <summary>Kaydeder ve açık pencerelere haber verir.</summary>
+    public static void Commit()
+    {
+        Current.Normalize();
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void Save() => WriteJson(File_, Current);
+
+    public static void Replace(Settings s) { Current = s; Commit(); }
+
+    public static string Export() => JsonSerializer.Serialize(Current, Json);
+
+    public static Settings Parse(string json)
+    {
+        var s = JsonSerializer.Deserialize<Settings>(json, Json) ?? throw new JsonException("Boş ayar dosyası");
+        s.Normalize();
+        return s;
+    }
+
+    public static T? ReadJson<T>(string path) where T : class
+    {
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : null; }
+        catch (JsonException)
+        {
+            // Bozuk dosyayı silmek yerine yanına koy: kullanıcı elle kurtarabilsin.
+            try { File.Copy(path, path + ".bozuk", true); } catch (IOException) { }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("okunamadı " + path, e); return null; }
+    }
+
+    /// <summary>Önce geçici dosyaya yazar; elektrik kesilse bile eski dosya sağlam kalır.</summary>
+    public static bool WriteJson<T>(string path, T value)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
+            File.Move(tmp, path, true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("yazılamadı " + path, e); return false; }
+    }
+}
+
+public static class Log
+{
+    static readonly object Gate = new();
+    public static string Path_ => Path.Combine(SettingsStore.Folder, "kiyi.log");
+    public static void Write(string what, Exception? e = null)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(SettingsStore.Folder);
+                var f = new FileInfo(Path_);
+                if (f.Exists && f.Length > 512 * 1024) File.Move(Path_, Path_ + ".eski", true);
+                File.AppendAllText(Path_, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}{(e == null ? "" : " :: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace)}\n");
+            }
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+    }
+}

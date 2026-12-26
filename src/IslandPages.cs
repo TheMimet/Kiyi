@@ -1,0 +1,292 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Kiyi.UI;
+
+public sealed partial class IslandWindow
+{
+    static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
+    bool _draggingOut; DateTime _month = DateTime.Today;
+
+    UIElement BuildPage(string id) => id switch
+    {
+        "muzik" => Music(), "bildirim" => Notices(), "takvim" => CalendarPage(), "notlar" => Notes(),
+        "zamanlayici" => TimerPage(), "pano" => Clips(), "raf" => Shelf(), _ => Controls()
+    };
+
+    /// <summary>İçeriği yerinde yenilenen sayfa: veri değişince yalnızca bu kısım yeniden kurulur.</summary>
+    ContentControl Live(Func<UIElement> build)
+    {
+        var c = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        void Do() => c.Content = build();
+        _refresh = Do; Do(); return c;
+    }
+
+    UIElement Music()
+    {
+        string sig = "";
+        var c = new ContentControl { Focusable = false, VerticalContentAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        void Build()
+        {
+            var m = _app.Media.State;
+            var now = m == null ? "yok" : $"{m.SourceId}|{m.Title}|{m.Artist}|{m.Playing}|{m.Art?.GetHashCode()}|{m.Duration}|{string.Join(",", _app.Media.Sources)}";
+            if (now == sig) return; sig = now;
+            if (m == null) { _tick = null; c.Content = Ui.Empty("music", "Şu an çalan bir şey yok", "Spotify, tarayıcı ya da başka bir oynatıcı başlatınca burada görünür."); return; }
+
+            var title = Ui.Text(m.Title, 18, "Text", FontWeights.SemiBold); var artist = Ui.Text(m.Artist, 13.5, "Dim");
+            var seek = new Slider { Minimum = 0, Maximum = Math.Max(1, m.Duration.TotalSeconds), IsEnabled = m.CanSeek && m.Duration > TimeSpan.Zero };
+            var pos = Ui.Text("", 11.5, "Dim"); var len = Ui.Text(m.Duration > TimeSpan.Zero ? Logic.Span(m.Duration) : "", 11.5, "Dim"); len.HorizontalAlignment = HorizontalAlignment.Right;
+            bool own = false, drag = false;
+            seek.PreviewMouseLeftButtonDown += (_, _) => drag = true;
+            seek.PreviewMouseLeftButtonUp += (_, _) => { drag = false; _app.Media.Seek(TimeSpan.FromSeconds(seek.Value)); };
+            var vol = VolumeRow(out var volTick);
+            var play = Ui.Button(Ui.Icon(m.Playing ? "pause" : "play", 20), _app.Media.Toggle, "Primary", m.Playing ? "Duraklat" : "Çal"); play.Padding = new Thickness(11);
+            var ctl = Ui.Row(6, Ui.IconButton("skip-back", "Önceki", _app.Media.Prev, 19), play, Ui.IconButton("skip-forward", "Sonraki", _app.Media.Next, 19));
+            if (_app.Media.Sources.Count > 1)
+                ctl.Children.Add(new Border { Margin = new Thickness(10, 0, 0, 0), Child = Ui.Button(Ui.Text("Kaynak değiştir", 12), () =>
+                {
+                    var l = _app.Media.Sources; _app.Media.Choose(l[(l.IndexOf(m.SourceId) + 1) % l.Count]);
+                }, "Soft"), VerticalAlignment = VerticalAlignment.Center });
+            var info = Ui.Col(3, title, artist, new Border { Height = 5 }, seek, Ui.Cols("*,*", pos, len), ctl);
+            info.VerticalAlignment = VerticalAlignment.Center; info.Margin = new Thickness(20, 0, 4, 0);
+            var top = Ui.Cols("auto,*", Ui.Image(m.Art, 158, 16, "music"), info);
+            c.Content = Ui.Rows("*,auto", top, vol);
+            _tick = () =>
+            {
+                volTick();
+                if (_app.Media.State is not { } s || drag) return;
+                own = true; seek.Value = s.Now.TotalSeconds; own = false; pos.Text = Logic.Span(s.Now);
+            };
+            _ = own; _tick();
+        }
+        _refresh = Build; Build(); return c;
+    }
+
+    UIElement VolumeRow(out Action tick)
+    {
+        var a = _app.Audio; bool own = false;
+        var icon = new ContentControl { Focusable = false }; string shown = "";
+        var mute = Ui.Button(icon, a.ToggleMute, null, "Sesi aç/kapat");
+        var s = new Slider { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 10, 0), IsEnabled = a.Available };
+        var t = Ui.Text("", 12, "Dim");
+        s.ValueChanged += (_, _) => { if (!own) a.Set(s.Value); };
+        tick = () =>
+        {
+            own = true; if (!s.IsMouseCaptureWithin) s.Value = a.Volume; own = false;
+            t.Text = !a.Available ? "Yok" : a.Muted ? "Sessiz" : $"%{a.Volume * 100:0}";
+            var i = VolumeIcon(a); if (i != shown) { shown = i; icon.Content = Ui.Icon(i, 17); }
+        };
+        tick();
+        return Ui.Cols("auto,*,44", mute, s, t);
+    }
+
+    UIElement Notices() => Live(() =>
+    {
+        var o = SettingsStore.Current.Notifications; var svc = _app.Notices;
+        var quiet = Ui.Button(Ui.Row(7, Ui.Icon(o.Quiet ? "bell-off" : "bell", 15), Ui.Text(o.Quiet ? "Sessiz mod açık" : "Sessiz mod", 12)), () => { o.Quiet = !o.Quiet; SettingsStore.Commit(); }, "Soft");
+        var clear = Ui.Button(Ui.Text("Listeyi temizle", 12), svc.Clear, "Soft"); clear.IsEnabled = svc.Items.Count > 0;
+        var bar = Ui.Cols("auto,*,auto", quiet, new Border(), clear);
+        UIElement body;
+        if (svc.Problem != null) body = Ui.Empty("bell-off", "Windows bildirimleri okunamıyor", svc.Problem);
+        else if (svc.Items.Count == 0) body = Ui.Empty("bell", "Yeni bildirim yok");
+        else
+        {
+            var list = Ui.Col(6);
+            foreach (var n in svc.Items.Take(40))
+            {
+                var img = Ui.Image(null, 32, 9, "bell");
+                IconService.Get(null, n.AppId, default, s => { if (s != null) { img.Background = new ImageBrush(s) { Stretch = Stretch.Uniform }; img.Child = null; } });
+                var txt = Ui.Col(1, Ui.Text(n.Title, 13, "Text", FontWeights.SemiBold)); txt.Margin = new Thickness(11, 0, 8, 0); txt.VerticalAlignment = VerticalAlignment.Center;
+                if (n.Body.Length > 0) { var b = Ui.Text(n.Body, 12.5, "Dim"); b.TextWrapping = TextWrapping.Wrap; b.MaxHeight = 34; txt.Children.Add(b); }
+                txt.Children.Add(Ui.Text($"{n.App}, {Logic.Ago(n.Time, DateTime.Now)}", 11.5, "Dim"));
+                var act = Ui.Row(0, Ui.IconButton("bell-off", $"{n.App} bildirimlerini sustur", () => { if (!o.MutedApps.Contains(n.AppId)) o.MutedApps.Add(n.AppId); foreach (var x in svc.Items.Where(x => x.AppId == n.AppId).ToList()) svc.Remove(x); SettingsStore.Commit(); }, 14, 7),
+                    Ui.IconButton("x", "Kaldır", () => svc.Remove(n), 14, 7));
+                var card = Ui.Button(Ui.Cols("auto,*,auto", img, txt, act), () => { _app.OpenNotice(n); Close_(); }, "Soft");
+                card.HorizontalContentAlignment = HorizontalAlignment.Stretch; card.Padding = new Thickness(10, 8, 6, 8);
+                list.Children.Add(new Border { Child = card, Margin = new Thickness(0, list.Children.Count > 0 ? 6 : 0, 4, 0) });
+            }
+            body = Ui.Scroll(list);
+        }
+        ((FrameworkElement)body).Margin = new Thickness(0, 10, 0, 0);
+        return Ui.Rows("auto,*", bar, body);
+    });
+
+    UIElement CalendarPage() => Live(() =>
+    {
+        var now = DateTime.Today;
+        var big = Ui.Col(0, Ui.Text(now.ToString("dddd", Tr), 15, "Accent", FontWeights.SemiBold), Ui.Text(now.Day.ToString(), 68, "Text", FontWeights.SemiBold), Ui.Text(now.ToString("MMMM yyyy", Tr), 14, "Dim"),
+            Ui.Text($"{ISOWeek.GetWeekOfYear(now)}. hafta, yılın {now.DayOfYear}. günü", 12, "Dim"));
+        big.VerticalAlignment = VerticalAlignment.Center;
+        void Go(int d) { _month = _month.AddMonths(d); _refresh?.Invoke(); }
+        var name = Ui.Button(Ui.Text(_month.ToString("MMMM yyyy", Tr), 13.5, "Text", FontWeights.SemiBold), () => { _month = DateTime.Today; _refresh?.Invoke(); }, null, "Bugüne dön");
+        name.Padding = new Thickness(6, 4, 6, 4); name.HorizontalAlignment = HorizontalAlignment.Left;
+        var head = Ui.Cols("*,auto,auto", name, Ui.IconButton("chevron-left", "Önceki ay", () => Go(-1), 15, 6), Ui.IconButton("chevron-right", "Sonraki ay", () => Go(1), 15, 6));
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 7, Rows = 7 };
+        foreach (var d in new[] { "Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz" }) { var t = Ui.Text(d, 11.5, "Dim"); t.HorizontalAlignment = HorizontalAlignment.Center; g.Children.Add(t); }
+        var start = Logic.GridStart(_month);
+        for (int i = 0; i < 42; i++)
+        {
+            var d = start.AddDays(i); bool today = d == now;
+            var t = Ui.Text(d.Day.ToString(), 12.5, today ? "OnAccent" : "Text", today ? FontWeights.SemiBold : null); t.HorizontalAlignment = HorizontalAlignment.Center;
+            if (d.Month != _month.Month) t.Opacity = .32;
+            var b = new Border { Width = 25, Height = 25, CornerRadius = new CornerRadius(12.5), Child = t };
+            if (today) b.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+            g.Children.Add(b);
+        }
+        return Ui.Cols("*,290", big, Ui.Rows("auto,*", head, g));
+    });
+
+    UIElement Notes()
+    {
+        var d = _app.Data;
+        var list = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        void Build()
+        {
+            if (d.Data.Todos.Count == 0) { var e = Ui.Text("Yapılacak iş yok.", 12.5, "Dim"); e.VerticalAlignment = VerticalAlignment.Top; e.Margin = new Thickness(2, 6, 0, 0); list.Content = e; return; }
+            var p = Ui.Col(0);
+            foreach (var t in d.Data.Todos.OrderBy(t => t.Done).ToList())
+            {
+                var mark = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1.6) };
+                mark.SetResourceReference(Border.BorderBrushProperty, t.Done ? "AccentBrush" : "DimBrush");
+                if (t.Done) { mark.SetResourceReference(Border.BackgroundProperty, "AccentBrush"); mark.Child = Ui.Icon("check", 11, "OnAccent"); }
+                var x = Ui.Text(t.Text, 13, t.Done ? "Dim" : "Text"); x.Margin = new Thickness(10, 0, 0, 0); if (t.Done) x.TextDecorations = TextDecorations.Strikethrough;
+                var row = Ui.Button(Ui.Cols("auto,*", mark, x), () => { t.Done = !t.Done; d.Touch(); }); row.HorizontalContentAlignment = HorizontalAlignment.Stretch; row.Padding = new Thickness(6);
+                p.Children.Add(Ui.Cols("*,auto", row, Ui.IconButton("x", "Sil", () => { d.Data.Todos.Remove(t); d.Touch(); }, 13, 6)));
+            }
+            list.Content = Ui.Scroll(p);
+        }
+        _refresh = Build; Build();
+        var add = new TextBox { Tag = "Yeni iş ekle, Enter'a bas", FontSize = 13, MaxLength = 200 };
+        add.KeyDown += (_, e) => { if (e.Key == Key.Enter && add.Text.Trim().Length > 0) { d.Data.Todos.Insert(0, new TodoItem { Text = add.Text.Trim() }); add.Clear(); d.Touch(); } };
+        var note = new TextBox { Tag = "Not defteri. Yazdıkların kendiliğinden kaydedilir.", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 13, Text = d.Data.Note, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top };
+        note.TextChanged += (_, _) => { d.Data.Note = note.Text; d.Touch(false); };
+        var left = Ui.Rows("auto,*", add, list); list.Margin = new Thickness(0, 6, 0, 0); left.Margin = new Thickness(0, 0, 14, 0);
+        return Ui.Cols("*,*", left, note);
+    }
+
+    UIElement TimerPage()
+    {
+        bool? built = null; var c = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        ProgressArc? arc = null; TextBlock? txt = null; bool paused = false; var t = _app.Timer;
+        void Build()
+        {
+            if (built == t.Active && paused == t.Paused) { if (t.Active) { arc!.Value = t.Left / t.Total; arc.InvalidateVisual(); txt!.Text = Logic.Span(t.Left); } return; }
+            built = t.Active; paused = t.Paused;
+            if (t.Active)
+            {
+                arc = Ui.Arc(170); arc.Value = t.Left / t.Total; txt = Ui.Text(Logic.Span(t.Left), 36, "Text", FontWeights.SemiBold); txt.HorizontalAlignment = HorizontalAlignment.Center;
+                var l = Ui.Text(t.Label, 12.5, "Dim"); l.HorizontalAlignment = HorizontalAlignment.Center;
+                var mid = Ui.Col(0, txt, l); mid.VerticalAlignment = VerticalAlignment.Center;
+                var ring = new Grid { Width = 170, Height = 170 }; ring.Children.Add(arc); ring.Children.Add(mid);
+                var b = Ui.Col(8, Ui.Button(Ui.Row(8, Ui.Icon(t.Paused ? "play" : "pause", 15), Ui.Text(t.Paused ? "Devam et" : "Duraklat", 13, "OnAccent")), t.TogglePause, "Primary"), Ui.Button(Ui.Text("Bitir", 13), t.Cancel, "Soft"));
+                b.VerticalAlignment = VerticalAlignment.Center; b.Width = 140; b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(34, 0, 0, 0);
+                ring.HorizontalAlignment = HorizontalAlignment.Right; c.Content = Ui.Cols("1.2*,*", ring, b); return;
+            }
+            Button P(string big, string small, double min, string label)
+            {
+                var x = Ui.Button(Ui.Col(1, Center(Ui.Text(big, 20, "Text", FontWeights.SemiBold)), Center(Ui.Text(small, 11.5, "Dim"))), () => t.Start(TimeSpan.FromMinutes(min), label), "Soft");
+                x.Margin = new Thickness(4); return x;
+            }
+            var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Rows = 2 };
+            g.Children.Add(P("25", "Odaklan", 25, "Odaklanma")); g.Children.Add(P("5", "Kısa mola", 5, "Kısa mola")); g.Children.Add(P("15", "Uzun mola", 15, "Uzun mola")); g.Children.Add(P("50", "Derin çalışma", 50, "Derin çalışma"));
+            foreach (var m in new[] { 1, 3, 10, 30 }) g.Children.Add(P(m.ToString(), "dakika", m, $"{m} dakika"));
+            var custom = new TextBox { Tag = "Başka süre (dakika)", FontSize = 13, MaxLength = 5 };
+            void Go() { if (double.TryParse(custom.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var v) && v > 0 && v <= 1440) t.Start(TimeSpan.FromMinutes(v), "Zamanlayıcı"); else custom.SelectAll(); }
+            custom.KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
+            var start = Ui.Button(Ui.Text("Başlat", 13, "OnAccent"), Go, "Primary"); start.Margin = new Thickness(8, 0, 0, 0);
+            var bottom = Ui.Cols("*,auto", custom, start); bottom.Margin = new Thickness(4, 8, 4, 0);
+            c.Content = Ui.Rows("*,auto", g, bottom);
+        }
+        _refresh = Build; Build(); return c;
+    }
+    static TextBlock Center(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; return t; }
+
+    UIElement Clips() => Live(() =>
+    {
+        var l = _app.Data.Clips;
+        if (l.Count == 0) return Ui.Empty("clipboard", "Pano geçmişi boş", "Kopyaladığın metinler burada birikir. Yalnızca bellekte tutulur, uygulama kapanınca silinir.");
+        var p = Ui.Col(0);
+        foreach (var s in l)
+        {
+            var one = string.Join(" ", s.Split((char[]?)null, 60, StringSplitOptions.RemoveEmptyEntries));
+            var t = Ui.Text(one.Length > 200 ? one[..200] : one, 13);
+            var b = Ui.Button(t, () => { _app.CopyText(s); Close_(); }, "Soft", "Yeniden kopyala"); b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(12, 8, 12, 8);
+            var row = Ui.Cols("*,auto", b, Ui.IconButton("x", "Sil", () => { l.Remove(s); _refresh?.Invoke(); }, 13, 8)); row.Margin = new Thickness(0, p.Children.Count > 0 ? 6 : 0, 0, 0);
+            p.Children.Add(row);
+        }
+        var clear = Ui.Button(Ui.Text("Geçmişi temizle", 12), () => { l.Clear(); _refresh?.Invoke(); }, "Soft"); clear.HorizontalAlignment = HorizontalAlignment.Right; clear.Margin = new Thickness(0, 8, 0, 0);
+        return Ui.Rows("*,auto", Ui.Scroll(p), clear);
+    });
+
+    UIElement Shelf() => Live(() =>
+    {
+        var d = _app.Data;
+        if (d.Data.Shelf.Count == 0) return Ui.Empty("folder-open", "Dosyaları buraya bırak", "Raftaki dosyayı sonra başka bir klasöre ya da uygulamaya sürükleyebilirsin. Dosyanın aslı yerinde kalır.");
+        var w = new WrapPanel();
+        foreach (var f in d.Data.Shelf.ToList())
+        {
+            bool ok = File.Exists(f) || Directory.Exists(f);
+            var img = new Image { Width = 44, Height = 44 }; if (ok) IconService.Get(f, null, default, s => img.Source = s);
+            var name = Center(Ui.Text(Path.GetFileName(f.TrimEnd('\\')), 11.5)); name.MaxWidth = 88;
+            var tile = Ui.Card(Ui.Col(6, img, name), 8); tile.Width = 104; tile.Margin = new Thickness(0, 0, 7, 7); tile.Cursor = Cursors.Hand; tile.ToolTip = ok ? f : "Dosya bulunamadı: " + f; if (!ok) tile.Opacity = .4;
+            Point? down = null;
+            tile.MouseLeftButtonDown += (_, e) => { down = e.GetPosition(tile); if (e.ClickCount == 2 && ok) { down = null; _app.Report(WindowsActions.Open(f)); } };
+            tile.MouseMove += (_, e) =>
+            {
+                if (!ok || down == null || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(tile) - down.Value).Length < 6) return;
+                down = null; _draggingOut = true;
+                try { DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy | DragDropEffects.Link); } finally { _draggingOut = false; }
+            };
+            var m = new ContextMenu(); m.Items.Add(Ui.Item("Aç", () => _app.Report(WindowsActions.Open(f)), ok)); m.Items.Add(Ui.Item("Klasörde göster", () => WindowsActions.Open("explorer.exe", $"/select,\"{f}\""), ok)); m.Items.Add(Ui.Item("Raftan kaldır", () => { d.Data.Shelf.Remove(f); d.Touch(); }));
+            tile.ContextMenu = m; tile.MouseRightButtonUp += (_, e) => { e.Handled = true; m.IsOpen = true; };
+            w.Children.Add(tile);
+        }
+        var clear = Ui.Button(Ui.Text("Rafı boşalt", 12), () => { d.Data.Shelf.Clear(); d.Touch(); }, "Soft"); clear.HorizontalAlignment = HorizontalAlignment.Right;
+        return Ui.Rows("*,auto", Ui.Scroll(w), clear);
+    });
+
+    UIElement Controls()
+    {
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Rows = 2 };
+        var ticks = new List<Action>();
+        void Tile(string icon, string text, Func<bool>? on, Action act)
+        {
+            var b = Ui.Button(Ui.Col(6, Ui.Icon(icon, 18), Center(Ui.Text(text, 12, ""))), act, "Soft"); b.Margin = new Thickness(3); b.Padding = new Thickness(6, 8, 6, 8);
+            ((TextBlock)((StackPanel)b.Content).Children[1]).SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { Source = b });
+            bool? was = null;
+            void T() { var v = on?.Invoke() ?? false; if (v == was) return; was = v; b.SetResourceReference(BackgroundProperty, v ? "AccentBrush" : "FaintBrush"); b.SetResourceReference(ForegroundProperty, v ? "OnAccentBrush" : "TextBrush"); }
+            T(); ticks.Add(T); g.Children.Add(b);
+        }
+        void Go(string uri) { _app.Report(WindowsActions.Open(uri)); Close_(); }
+        var n = SettingsStore.Current.Notifications;
+        bool dark = WindowsActions.DarkMode;
+        Tile(_app.Status.Net == NetKind.Yok ? "wifi-off" : _app.Status.Net == NetKind.Kablolu ? "ethernet-port" : "wifi", "Ağ", () => _app.Status.Net != NetKind.Yok, () => Go("ms-settings:network-status"));
+        Tile("bluetooth", "Bluetooth", null, () => Go("ms-settings:bluetooth"));
+        Tile("moon", "Koyu mod", () => dark, () => { WindowsActions.ToggleDarkMode(); dark = !dark; _tick?.Invoke(); });
+        Tile("bell-off", "Sessiz mod", () => n.Quiet, () => { n.Quiet = !n.Quiet; SettingsStore.Save(); _tick?.Invoke(); });
+        Tile("mic", "Mikrofonu kapat", () => _app.Audio.MicMuted, _app.Audio.ToggleMic);
+        Tile("camera", "Ekran alıntısı", null, () => Go("ms-screenclip:"));
+        Tile("lock", "Kilitle", null, () => { Close_(); Native.LockWorkStation(); });
+        Tile("monitor", "Ekran", null, () => Go("ms-settings:display"));
+
+        var vol = VolumeRow(out var vt); ticks.Add(vt);
+        var cpu = Meter("cpu", "İşlemci", () => _app.Status.Cpu, ticks); var ram = Meter("memory-stick", "Bellek", () => _app.Status.Ram, ticks);
+        var bottom = Ui.Cols("1.5*,*,*", vol, cpu, ram); bottom.Margin = new Thickness(0, 10, 0, 0);
+        _tick = () => { foreach (var t in ticks) t(); };
+        return Ui.Rows("*,auto", g, bottom);
+    }
+
+    static FrameworkElement Meter(string icon, string tip, Func<double> v, List<Action> ticks)
+    {
+        var t = Ui.Text("", 12.5, "Text", FontWeights.SemiBold);
+        var r = Ui.Row(7, Ui.Icon(icon, 15, "Dim"), Ui.Text(tip, 12, "Dim"), t); r.HorizontalAlignment = HorizontalAlignment.Right; r.VerticalAlignment = VerticalAlignment.Center;
+        void T() => t.Text = $"%{v() * 100:0}"; T(); ticks.Add(T); return r;
+    }
+}

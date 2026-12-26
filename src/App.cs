@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Kiyi.UI;
+using Forms = System.Windows.Forms;
+
+namespace Kiyi;
+
+public static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (args.Length == 2 && args[0] == "--gozcu" && int.TryParse(args[1], out var pid)) { TaskbarController.RunWatchdog(pid); return 0; }
+        if (args.Contains("--geri-al")) { TaskbarController.Restore(); return 0; }
+        bool demo = args.Contains("--demo");
+        if (demo) SettingsStore.Folder = Path.Combine(Path.GetTempPath(), "kiyi-demo");
+        using var one = new Mutex(true, @"Local\Kiyi" + (demo ? "Demo" : ""), out bool first);
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\KiyiAyar" + (demo ? "Demo" : ""));
+        if (!first) { wake.Set(); return 0; } // Zaten açık: çalışan kopya ayarları göstersin.
+        var app = new App { Demo = demo };
+        int i = Array.IndexOf(args, "--cek"); if (i >= 0 && i + 1 < args.Length) app.ShotFolder = args[i + 1];
+        ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke(() => app.ShowSettings()), null, -1, false);
+        return app.Run();
+    }
+}
+
+public sealed class App : Application
+{
+    public bool Demo { get; init; }
+    public string? ShotFolder { get; set; }
+    public ShellMonitor Shell { get; private set; } = null!;
+    public MediaService Media { get; private set; } = null!;
+    public AudioService Audio { get; private set; } = null!;
+    public NotificationService Notices { get; private set; } = null!;
+    public SystemStatus Status { get; private set; } = null!;
+    public AppCatalog Catalog { get; } = new();
+    public UserData Data { get; private set; } = null!;
+    public TimerService Timer { get; private set; } = null!;
+    public string LastPage { get; set; } = "takvim";
+    public IslandWindow Island { get; private set; } = null!;
+    public StartWindow StartPanel { get; private set; } = null!;
+    public bool StartOpen => StartPanel?.IsVisible == true;
+
+    readonly List<DockWindow> _docks = new(); readonly Dictionary<int, string> _hot = new(); readonly HashSet<string> _hotBad = new();
+    SettingsWindow? _settings; Forms.NotifyIcon? _tray; HwndSource? _msg; ToastMover? _toast; DispatcherTimer? _guard; uint _shellMsg, _barMsg; bool _quitting; string _own = "";
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        DispatcherUnhandledException += (_, x) => { Log.Write("beklenmeyen hata", x.Exception); x.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write("çökme", x.ExceptionObject as Exception); TaskbarController.Restore(); };
+        SessionEnding += (_, _) => Cleanup();
+
+        if (!Demo) SettingsStore.Load();
+        // Önceki oturum yarım kaldıysa görev çubuğu gizli kalmış olabilir.
+        if (!SettingsStore.Current.Dock.Enabled) TaskbarController.Restore();
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/src/Styles.xaml") });
+        Theme.Apply();
+
+        Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData();
+        Notices = new NotificationService(Dispatcher) { NameOf = Catalog.NameOf };
+        if (!Demo) Data.Load();
+        Island = new IslandWindow(this); StartPanel = new StartWindow(this); _toast = new ToastMover();
+        new WindowInteropHelper(StartPanel).EnsureHandle();
+        MessageWindow(); TrayIcon();
+        SettingsStore.Changed += ApplySettings;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnPreference;
+        _guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; _guard.Tick += (_, _) => TaskbarController.Reassert(); _guard.Start();
+
+        if (Demo) DemoData.Fill(this);
+        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); }
+        ApplySettings();
+        if (!Demo && !SettingsStore.Current.FirstRunDone)
+        {
+            SettingsStore.Current.FirstRunDone = true; SettingsStore.Save(); ShowSettings();
+            Island.ShowBanner("rocket", "Kıyı hazır", "Açmak için imleci buraya getir", null, 7);
+        }
+        if (ShotFolder != null) DemoData.Shoot(this, ShotFolder);
+    }
+
+    // ---- Ayarların uygulanması ----
+    void ApplySettings()
+    {
+        Theme.Apply(); var s = SettingsStore.Current;
+        ApplyDocks();
+        if (s.Island.Enabled) { Island.Show(); Island.ApplySettings(); } else Island.Hide();
+        if (!Demo) { _toast!.Apply(); Hotkeys(); }
+    }
+
+    void ApplyDocks()
+    {
+        var o = SettingsStore.Current.Dock;
+        if (o.Enabled && !Demo && !TaskbarController.Hide())
+        {
+            o.Enabled = false; SettingsStore.Save(); Report("Windows görev çubuğu gizlenemedi, Kıyı çubuğu açılmadı.");
+        }
+        if (!o.Enabled) { CloseDocks(); if (!Demo) TaskbarController.Restore(); return; }
+        var mons = new List<IntPtr>();
+        if (o.AllMonitors) Native.EnumDisplayMonitors(default, default, (IntPtr m, IntPtr _, ref Native.RECT _, IntPtr _) => { mons.Add(m); return true; }, default); else mons.Add(Native.PrimaryMonitor());
+        if (!mons.SequenceEqual(_docks.Select(d => d.Monitor))) { CloseDocks(); foreach (var m in mons) { var d = new DockWindow(this, m); d.Show(); _docks.Add(d); } }
+        foreach (var d in _docks) d.Build();
+    }
+    void CloseDocks() { foreach (var d in _docks) d.Close(); _docks.Clear(); }
+    public void SyncDocks() { foreach (var d in _docks) d.Build(); }
+    public double TopDockHeight(IntPtr mon) => SettingsStore.Current.Dock is { Enabled: true, Edge: DockEdge.Ust, AutoHide: false } && _docks.Any(d => d.Monitor == mon) ? DockWindow.Reserved : 0;
+    public DockWindow? FirstDock => _docks.FirstOrDefault();
+
+    void OnDisplay(object? s, EventArgs e) => Dispatcher.BeginInvoke(() => { CloseDocks(); ApplySettings(); });
+    void OnPreference(object? s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) Dispatcher.BeginInvoke(() => { if (SettingsStore.Current.Look.UseWindowsAccent) Theme.Apply(); });
+    }
+
+    /// <summary>İlk açılışta Windows görev çubuğundaki sabitlemeleri devral.</summary>
+    void SeedPins()
+    {
+        var o = SettingsStore.Current.Dock; if (o.PinsSeeded || Catalog.All.Count == 0) return;
+        var names = new List<string>();
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+            if (Directory.Exists(dir)) names = Directory.GetFiles(dir, "*.lnk").OrderBy(File.GetCreationTimeUtc).Select(f => Path.GetFileNameWithoutExtension(f)).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("sabitlemeler okunamadı", e); }
+        var explorer = Catalog.All.FirstOrDefault(a => a.AppId.Equals("Microsoft.Windows.Explorer", StringComparison.OrdinalIgnoreCase));
+        var pins = names.Select(n => n is "File Explorer" or "Dosya Gezgini" ? explorer : Catalog.All.FirstOrDefault(a => a.Name.Equals(n, StringComparison.CurrentCultureIgnoreCase))).Where(a => a != null).Select(a => a!).Distinct().ToList();
+        if (pins.Count == 0) pins = Catalog.All.Where(a => a == explorer || a.AppId is "MSEdge" or "Chrome").ToList();
+        o.Pins = pins; o.PinsSeeded = true;
+        if (SettingsStore.Current.Start.Pins.Count == 0) SettingsStore.Current.Start.Pins = pins.ToList();
+        SettingsStore.Save(); SyncDocks();
+    }
+
+    // ---- Eylemler ----
+    public void ToggleStart(DockWindow? from, bool forceOwn = false)
+    {
+        if (!forceOwn && from != null && SettingsStore.Current.Start.Mode == StartMode.Windows) Native.Press(0x5B); else StartPanel.Toggle(from);
+    }
+    /// <summary>Çentikte sayfa açar; çentik kapalıysa Windows'un kendi panelini (Win + tuş) açar.</summary>
+    public void OpenIsland(string page, byte winKey)
+    {
+        var o = SettingsStore.Current.Island;
+        if (o.Enabled && o.Pages.Contains(page)) Island.Summon(page); else Native.Press(0x5B, winKey);
+    }
+    public void ShowSettings() => ShowSettings(null);
+    public void ShowSettings(string? page)
+    {
+        if (_settings == null) { _settings = new SettingsWindow(this); _settings.Closed += (_, _) => _settings = null; _settings.Go(page ?? "gorunum"); _settings.Show(); }
+        else if (page != null) _settings.Go(page);
+        if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
+        _settings.Activate();
+    }
+    public SettingsWindow? SettingsUi => _settings;
+
+    public void OpenNotice(Notice n)
+    {
+        Notices.Remove(n);
+        if (n.Url != null) { Report(WindowsActions.Open(n.Url)); return; }
+        var app = Catalog.All.FirstOrDefault(a => a.AppId.Equals(n.AppId, StringComparison.OrdinalIgnoreCase));
+        var win = Shell.Windows.FirstOrDefault(w => app != null ? Logic.SameApp(app, w.AppId, w.Exe) : string.Equals(w.AppId, n.AppId, StringComparison.OrdinalIgnoreCase));
+        if (win != null) Native.Activate(win.Hwnd); else if (app != null) Report(WindowsActions.Launch(app)); else Island.OpenPage("bildirim");
+    }
+    public void TestNotice() => Island.ShowBanner("bell", "Örnek bildirim", "Yeni bildirimler burada böyle görünecek", null, SettingsStore.Current.Notifications.Seconds);
+    public void Report(string? problem) { if (problem == null) return; if (SettingsStore.Current.Island.Enabled) Island.ShowBanner("info", "Kıyı", problem, null, 6); else _tray?.ShowBalloonTip(5000, "Kıyı", problem, Forms.ToolTipIcon.Warning); }
+
+    public void CopyText(string s)
+    {
+        _own = s;
+        try { Clipboard.SetDataObject(s, true); } catch (System.Runtime.InteropServices.COMException) { Report("Pano başka bir uygulama tarafından kullanılıyor, tekrar dene."); }
+    }
+
+    // ---- Windows iletileri: kısayollar, pano, pencere olayları ----
+    void MessageWindow()
+    {
+        _msg = new HwndSource(new HwndSourceParameters("Kıyı ileti") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80, Width = 0, Height = 0 });
+        _msg.AddHook(Hook); if (Demo) return;
+        Native.AddClipboardFormatListener(_msg.Handle); Native.RegisterShellHookWindow(_msg.Handle);
+        _shellMsg = Native.RegisterWindowMessage("SHELLHOOK"); _barMsg = Native.RegisterWindowMessage("TaskbarCreated");
+    }
+    IntPtr Hook(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (msg == 0x312 && _hot.TryGetValue(w.ToInt32(), out var what)) { handled = true; if (what == "search") StartPanel.Toggle(FirstDock); else if (SettingsStore.Current.Island.Enabled) Island.Toggle(); }
+        else if (msg == 0x31D) Dispatcher.BeginInvoke(ReadClipboard, DispatcherPriority.Background);
+        else if (_shellMsg != 0 && msg == _shellMsg) { if ((w.ToInt64() & 0xFFFF) == 0x8006) Shell.Flash(l); else Shell.Refresh(); }
+        else if (_barMsg != 0 && msg == _barMsg) TaskbarController.Reassert();
+        return IntPtr.Zero;
+    }
+    void ReadClipboard()
+    {
+        try
+        {
+            var d = Clipboard.GetDataObject(); if (d == null || !d.GetDataPresent(DataFormats.UnicodeText)) return;
+            // Parola yöneticileri kopyayı bu işaretlerle korur; geçmişe alma.
+            if (d.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false) || d.GetDataPresent("Clipboard Viewer Ignore", false)) return;
+            if (d.GetDataPresent("CanIncludeInClipboardHistory", false) && d.GetData("CanIncludeInClipboardHistory", false) is MemoryStream m && m.ReadByte() == 0) return;
+            if (d.GetData(DataFormats.UnicodeText) is string s && s != _own) Data.AddClip(s); _own = "";
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { } // pano o an meşgul
+        catch (OutOfMemoryException) { }
+    }
+
+    void Hotkeys()
+    {
+        foreach (var id in _hot.Keys) Native.UnregisterHotKey(_msg!.Handle, id); _hot.Clear(); _hotBad.Clear();
+        int n = 1; var h = SettingsStore.Current.Hotkeys;
+        foreach (var (text, what) in new[] { (h.Search, "search"), (h.Island, "island") })
+        {
+            if (string.IsNullOrEmpty(text)) continue;
+            if (Logic.ParseHotkey(text) is not { } p || !Enum.TryParse<Key>(p.Key, true, out var k) || !Native.RegisterHotKey(_msg!.Handle, n, (uint)p.Mods | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(k))) { _hotBad.Add(text); continue; }
+            _hot[n++] = what;
+        }
+    }
+    public string? HotkeyProblem(string text) => _hotBad.Contains(text) ? "Bu kısayolu başka bir uygulama kullanıyor. Başka bir tane seç." : null;
+
+    // ---- Tepsi simgesi ve çıkış ----
+    void TrayIcon()
+    {
+        var m = new Forms.ContextMenuStrip();
+        m.Items.Add("Ayarlar", null, (_, _) => ShowSettings());
+        m.Items.Add("Kıyı çubuğunu aç/kapat", null, (_, _) => { SettingsStore.Current.Dock.Enabled = !SettingsStore.Current.Dock.Enabled; SettingsStore.Commit(); });
+        m.Items.Add("Çıkış", null, (_, _) => Quit());
+        using var s = GetResourceStream(new Uri("pack://application:,,,/assets/kiyi.ico"))!.Stream;
+        _tray = new Forms.NotifyIcon { Text = "Kıyı", Icon = new System.Drawing.Icon(s), ContextMenuStrip = m, Visible = !Demo };
+        _tray.DoubleClick += (_, _) => ShowSettings();
+    }
+    public void ShowMenu() => _tray?.ContextMenuStrip?.Show(Forms.Cursor.Position);
+
+    void Cleanup()
+    {
+        if (_quitting) return; _quitting = true;
+        Data.Flush(); Notices.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
+        if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+        if (_msg != null && !Demo) { Native.DeregisterShellHookWindow(_msg.Handle); Native.RemoveClipboardFormatListener(_msg.Handle); }
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreference;
+    }
+    public void Quit() { Cleanup(); Shutdown(); }
+    protected override void OnExit(ExitEventArgs e) { Cleanup(); base.OnExit(e); }
+}

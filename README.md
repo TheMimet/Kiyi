@@ -1,0 +1,34 @@
+# Kıyı
+
+Windows 10 (2004+) ve 11 için çentik, görev çubuğu, Başlat paneli ve bildirim özelleştirme uygulaması. PixelPerch ve Aya Notch'tan esinlenildi, kodları kullanılmadı.
+
+## Kullanım
+`Kiyi.exe` dosyasını çalıştır. İlk açılışta ayarlar gelir. Çentik açık, Kıyı çubuğu kapalı başlar.
+
+| Kısayol | İş |
+|---|---|
+| Alt+Space | Başlat ve arama |
+| Ctrl+Shift+Space | Çentiği aç/kapat |
+
+Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`
+
+## Derleme
+.NET 10 SDK gerekir.
+
+    dotnet publish Kiyi.csproj -c Release -p:PublishSingleFile=true -o publish
+    cd tests && dotnet run
+
+`Kiyi.exe --demo` örnek içerikle açar, `--demo --cek KLASÖR` ekran görüntüleri üretir.
+
+## Kodun düzeni
+- `App.cs`: açılış, ayarların uygulanması, kısayollar, tepsi simgesi, çıkış
+- `Shell.cs`: pencere izleme, Windows görev çubuğunu gizleme/geri getirme, bildirim baloncuğunu taşıma
+- `NoticeDb.cs`, `Notifications.cs`: Windows bildirimlerini salt okunur okuma
+- `Media.cs`, `SystemServices.cs`, `Apps.cs`: müzik, ses, pil, ağ, uygulama listesi, simgeler
+- `IslandWindow.cs`, `IslandPages.cs`, `DockWindow.cs`, `StartWindow.cs`, `SettingsWindow.cs`: arayüz
+- `Logic.cs`, `Settings.cs`: Windows'a bağlı olmayan, testli kısım
+
+## Veriler
+Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. İnternete yalnızca kullanıcı "web'de ara"yı seçince çıkılır.
+
+Simgeler: [Lucide](https://lucide.dev), ISC lisansı.

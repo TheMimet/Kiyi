@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Kiyi.UI;
+
+namespace Kiyi;
+
+/// <summary>--demo: örnek içerikle açar. --cek KLASÖR: ekran görüntüleri üretip kapanır.</summary>
+static class DemoData
+{
+    static ImageSource Tile(string letter, string bg, string fg)
+    {
+        var g = new DrawingGroup();
+        using (var d = g.Open())
+        {
+            d.DrawRoundedRectangle(new SolidColorBrush(Theme.C(bg)), null, new Rect(0, 0, 48, 48), 11, 11);
+            var t = new FormattedText(letter, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 25, new SolidColorBrush(Theme.C(fg)), 1);
+            d.DrawText(t, new Point(24 - t.Width / 2, 24 - t.Height / 2));
+        }
+        g.Freeze(); return new DrawingImage(g);
+    }
+
+    public static void Fill(App a)
+    {
+        var apps = new[] { ("Tarayıcı", "T", "#2F6DB5", "#FFFFFF"), ("Dosya Gezgini", "D", "#E8B23A", "#3A2A05"), ("E-posta", "E", "#C6503C", "#FFFFFF"), ("Müzik", "M", "#2E9E6B", "#FFFFFF"), ("Kod Düzenleyici", "K", "#27465C", "#9FE0FF"), ("Mesajlar", "S", "#4B8F8C", "#FFFFFF"), ("Hesap Tablosu", "H", "#3B7D3F", "#FFFFFF"), ("Fotoğraflar", "F", "#D8743A", "#FFFFFF"), ("Takvim", "V", "#8A8F98", "#FFFFFF") }
+            .Select(x => { var p = new PinnedApp { Name = x.Item1, Path = @"C:\demo\" + x.Item2 + ".exe", AppId = "demo." + x.Item2 }; var img = Tile(x.Item2, x.Item3, x.Item4); IconService.PutDemo(p.Path, p.AppId, img); IconService.PutDemo(null, p.AppId, img); return p; }).ToList();
+        a.Catalog.Set(apps.OrderBy(x => x.Name).ToList());
+        var s = SettingsStore.Current; s.Dock.Enabled = true; s.Dock.Pins = apps.Take(7).ToList(); s.Dock.PinsSeeded = true; s.Start.Pins = apps.ToList();
+        var now = DateTime.Now;
+        a.Notices.Add(new[]
+        {
+            new Notice(1, "demo.E", "E-posta", "Proje toplantısı", "Yarın 10.00'daki toplantı 11.00'e alındı.", now.AddMinutes(-42), null),
+            new Notice(2, "demo.S", "Mesajlar", "Ayşe", "Akşam için bilet aldım, kapıda buluşalım mı?", now.AddMinutes(-3), null),
+        }, true);
+        a.Data.Data.Todos.AddRange(new[] { new TodoItem { Text = "Sunumu gözden geçir" }, new TodoItem { Text = "Faturayı öde" }, new TodoItem { Text = "Kitabı iade et", Done = true } });
+        a.Data.Data.Note = "Fikirler:\n- Çentikte hava durumu\n- Çubukta müzik denetimi";
+        a.Data.AddClip("https://example.com/rapor"); a.Data.AddClip("Toplantı notları: bütçe onaylandı, tarih netleşecek."); a.Data.AddClip("0212 000 00 00");
+        a.Audio.SetDemo(.62);
+        a.Media.SetDemo(new MediaState { Title = "Sahilde Bir Gece", Artist = "Örnek Sanatçı", SourceId = "demo", Playing = true, CanSeek = true, Position = TimeSpan.FromSeconds(83), Duration = TimeSpan.FromSeconds(214) });
+    }
+
+    static async Task Wait(int ms = 700) => await Task.Delay(ms);
+
+    static void Save(FrameworkElement e, string file, bool solid = false)
+    {
+        e.UpdateLayout(); int w = (int)Math.Ceiling(e.ActualWidth), h = (int)Math.Ceiling(e.ActualHeight); const double k = 1.5;
+        var v = new DrawingVisual(); using (var d = v.RenderOpen()) { if (solid) d.DrawRectangle(Theme.Get("Solid"), null, new Rect(0, 0, w, h)); d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) }, null, new Rect(0, 0, w, h)); }
+        var b = new RenderTargetBitmap((int)(w * k), (int)(h * k), 96 * k, 96 * k, PixelFormats.Pbgra32); b.Render(v);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); using var f = File.Create(file); enc.Save(f);
+    }
+
+    public static async void Shoot(App a, string dir)
+    {
+        int code = 0;
+        try
+        {
+            Directory.CreateDirectory(dir); string P(string n) => Path.Combine(dir, n + ".png"); var isl = (FrameworkElement)a.Island.Content;
+            await Wait(1500); Save(isl, P("centik-gelen"));
+            a.Island.ShowBanner("bell", "Örnek", "x", null, .1); await Wait(1200); Save(isl, P("centik-kapali")); a.TestNotice(); await Wait(); Save(isl, P("centik-bildirim"));
+            foreach (var p in IslandPages.All) { a.Island.Summon(p); await Wait(500); Save(isl, P("centik-" + p)); }
+            a.Timer.Start(TimeSpan.FromMinutes(25), "Odaklanma"); a.Island.Summon("zamanlayici"); await Wait(); Save(isl, P("centik-sayac"));
+            foreach (var e in new[] { DockEdge.Alt, DockEdge.Sol, DockEdge.Ust }) foreach (var sh in new[] { DockShape.Yuzen, DockShape.TamGenislik })
+            { SettingsStore.Current.Dock.Edge = e; SettingsStore.Current.Dock.Shape = sh; SettingsStore.Commit(); await Wait(400); Save((FrameworkElement)a.FirstDock!.Content, P($"cubuk-{e}-{sh}")); }
+            a.StartPanel.Toggle(null); await Wait(); Save((FrameworkElement)a.StartPanel.Content, P("baslat"));
+            foreach (var p in new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
+        }
+        catch (Exception e) { Log.Write("görüntü alma", e); File.WriteAllText(Path.Combine(dir, "hata.txt"), e.ToString()); code = 1; }
+        a.Shutdown(code);
+    }
+}
