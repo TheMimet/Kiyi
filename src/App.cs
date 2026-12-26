@@ -22,7 +22,7 @@ public static class Program
     public static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--gozcu" && int.TryParse(args[1], out var pid)) { TaskbarController.RunWatchdog(pid); return 0; }
-        if (args.Contains("--geri-al")) { TaskbarController.Restore(); return 0; }
+        if (args.Contains("--geri-al")) { TaskbarController.Restore(true); return 0; }
         int t = Array.IndexOf(args, "--tani");
         if (t >= 0)
         {
@@ -120,7 +120,12 @@ public sealed class App : Application
         if (o.AllMonitors) Native.EnumDisplayMonitors(default, default, (IntPtr m, IntPtr _, ref Native.RECT _, IntPtr _) => { mons.Add(m); return true; }, default); else mons.Add(Native.PrimaryMonitor());
         if (!mons.SequenceEqual(_docks.Select(d => d.Monitor))) { CloseDocks(); foreach (var m in mons) { var d = new DockWindow(this, m); d.Show(); _docks.Add(d); } }
         foreach (var d in _docks) d.Build();
+        if (!Demo && Program.DiagFolder == null && !_warned && TaskbarController.Rival() is { } r)
+        {
+            _warned = true; Dispatcher.BeginInvoke(() => Report($"{r} de açık. İki çubuk çakışabilir, birini kapat."), DispatcherPriority.Background);
+        }
     }
+    bool _warned;
     void CloseDocks() { foreach (var d in _docks) d.Close(); _docks.Clear(); }
     public void SyncDocks() { foreach (var d in _docks) d.Build(); }
     public double TopDockHeight(IntPtr mon) => SettingsStore.Current.Dock is { Enabled: true, Edge: DockEdge.Ust, AutoHide: false } && _docks.Any(d => d.Monitor == mon) ? DockWindow.Reserved : 0;

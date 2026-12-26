@@ -19,7 +19,7 @@ static class Diagnostics
     [DllImport("user32")] static extern int GetGuiResources(IntPtr p, int kind);
     [DllImport("user32")] static extern bool SystemParametersInfo(uint a, uint b, out Native.RECT r, uint f);
 
-    static IEnumerable<IntPtr> Bars() { foreach (var c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" }) for (var h = Native.FindWindowEx(default, default, c, null); h != default; h = Native.FindWindowEx(default, h, c, null)) yield return h; }
+    static IEnumerable<IntPtr> Bars() => TaskbarController.Bars();
     static Native.RECT Work() { SystemParametersInfo(0x30, 0, out var r, 0); return r; }
     static string R(Native.RECT r) => $"{r.L},{r.T},{r.R},{r.B}";
 
@@ -61,6 +61,8 @@ static class Diagnostics
 
             // Görev çubuğu: gizle, yerine geç, geri getir
             var before = Work(); int barsBefore = Bars().Count(Native.IsWindowVisible);
+            W($"Bilgi  çakışabilecek uygulama: {TaskbarController.Rival() ?? "yok"}, görünür Windows çubuğu: {barsBefore}");
+            bool rival = barsBefore == 0; if (rival) W("Bilgi  Windows çubuğunu başka bir uygulama gizlemiş, çubuk sonuçları güvenilir değil");
             sw.Restart(); s.Dock.Enabled = true; SettingsStore.Commit();
             T("Windows çubuğu gizleniyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 4000), $"{sw.ElapsedMilliseconds} ms, önce {barsBefore} çubuk");
             await Task.Delay(2500); var during = Work(); var mon = Native.MonitorInfo(Native.PrimaryMonitor()).Monitor;
@@ -88,7 +90,7 @@ static class Diagnostics
             T("Boşta işlemci (tek çekirdek)", cpu < 3, $"%{cpu:0.00}"); T("Bellek", me.PrivateMemorySize64 < 260L << 20, $"özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB");
 
             sw.Restart(); s.Dock.Enabled = false; SettingsStore.Commit();
-            T("Windows çubuğu geri geliyor", await Until(() => Bars().Count(Native.IsWindowVisible) == barsBefore, 4000), $"{sw.ElapsedMilliseconds} ms"); await Task.Delay(1500);
+            T("Windows çubuğu geri geliyor", await Until(() => Bars().Count(Native.IsWindowVisible) >= barsBefore, 4000), $"{sw.ElapsedMilliseconds} ms"); await Task.Delay(1500);
             T("Çalışma alanı eski haline dönüyor", R(Work()) == R(before), R(Work()));
         }
         catch (Exception e) { bad++; W("KALDI  beklenmeyen hata: " + e); }

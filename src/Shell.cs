@@ -116,17 +116,32 @@ public static class TaskbarController
     static DateTime _peekUntil;
     public static bool Hidden { get; private set; }
 
-    static IEnumerable<IntPtr> Bars()
+    /// <summary>Kendi çubuğunu koyan, aynı anda açıkken çakışabilecek uygulamalardan çalışan varsa adı.</summary>
+    public static string? Rival()
+    {
+        foreach (var (proc, name) in new[] { ("pixelperch", "PixelPerch"), ("ayasanotch", "Aya Notch"), ("aya notch", "Aya Notch"), ("ayanotch", "Aya Notch") })
+        {
+            var l = Process.GetProcessesByName(proc); foreach (var p in l) p.Dispose();
+            if (l.Length > 0) return name;
+        }
+        return null;
+    }
+
+    /// <summary>Yalnızca Gezgin'in çubukları: başka uygulamalar da aynı sınıf adıyla pencere açabiliyor.</summary>
+    public static IEnumerable<IntPtr> Bars()
     {
         foreach (var cls in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
             for (var h = FindWindowEx(default, default, cls, null); h != IntPtr.Zero; h = FindWindowEx(default, h, cls, null))
-                yield return h;
+            {
+                GetWindowThreadProcessId(h, out var pid);
+                if (ProcessInfo(pid).Path is { } exe && Path.GetFileName(exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) yield return h;
+            }
     }
 
     static int GetState() { var d = new APPBARDATA { Size = System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>() }; return (int)SHAppBarMessage(4, ref d); }
     static void SetState(int s)
     {
-        var d = new APPBARDATA { Size = System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>(), Hwnd = FindWindowEx(default, default, "Shell_TrayWnd", null), Param = s };
+        var d = new APPBARDATA { Size = System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>(), Hwnd = Bars().FirstOrDefault(), Param = s };
         SHAppBarMessage(10, ref d);
     }
 
@@ -163,10 +178,11 @@ public static class TaskbarController
         timer.Start();
     }
 
-    public static void Restore()
+    /// <param name="force">Durum dosyası kaybolmuş olsa bile çubuğu göster (--geri-al).</param>
+    public static void Restore(bool force = false)
     {
         Hidden = false;
-        if (!File.Exists(StateFile)) return;
+        if (!File.Exists(StateFile)) { if (force) foreach (var h in Bars()) ShowWindowAsync(h, 8); return; }
         var st = SettingsStore.ReadJson<State>(StateFile);
         foreach (var h in Bars()) ShowWindowAsync(h, 8);
         SetState(st?.Original ?? 0);
