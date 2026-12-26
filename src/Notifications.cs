@@ -44,6 +44,8 @@ public sealed class NotificationService
                 var v = db.DataVersion();
                 if (v != ver)
                 {
+                    // Windows veritabanını yeniden kurarsa numaralar başa döner; yenileri kaçırma.
+                    last = Math.Min(last, db.MaxId());
                     var rows = db.Read(last, first ? 30 : 50);
                     ver = v;
                     var list = rows.Select(r => (r, t: Logic.ParseToast(r.Payload))).Where(x => x.t != null)

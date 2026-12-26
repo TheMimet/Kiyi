@@ -87,7 +87,7 @@ public static class IconService
             catch (Exception e) { Log.Write("simge " + key, e); }
             ui.BeginInvoke(() =>
             {
-                Cache[key] = img;
+                if (img != null || hwnd != IntPtr.Zero) Cache[key] = img; // pencere bilinmeden boş sonucu kalıcı sayma
                 if (Waiting.Remove(key, out var l)) foreach (var a in l) a(img);
             });
         });

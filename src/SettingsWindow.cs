@@ -198,6 +198,8 @@ public sealed class SettingsWindow : Window
         void Hot(string title, string hint, Func<string> get, Action<string> set)
         {
             var t = new TextBox { Text = get(), IsReadOnly = true, Width = 190, Tag = "Kısayol yok", FontSize = 13 };
+            // Kutu odaktayken kısayollar askıda: yoksa basılan tuş kutuya değil uygulamaya gider.
+            t.GotKeyboardFocus += (_, _) => _app.SuspendHotkeys(true); t.LostKeyboardFocus += (_, _) => _app.SuspendHotkeys(false);
             t.PreviewKeyDown += (_, e) =>
             {
                 var k = e.Key == Key.System ? e.SystemKey : e.Key; if (k == Key.Tab) return; e.Handled = true;

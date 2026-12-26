@@ -43,6 +43,7 @@ public sealed unsafe class NoticeDb : IDisposable
         var st = Prepare(sql);
         try { return sqlite3_step(st) == 100 ? sqlite3_column_int64(st, 0) : 0; } finally { sqlite3_finalize(st); }
     }
+    public long MaxId() => Scalar("SELECT COALESCE(MAX(Id), 0) FROM Notification");
     public long DataVersion() => Scalar("PRAGMA data_version");
 
     public List<(long Id, string AppId, string? Name, byte[] Payload, DateTime Time)> Read(long afterId, int limit)

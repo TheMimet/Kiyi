@@ -149,6 +149,9 @@ public static class TaskbarController
         foreach (var h in Bars()) if (IsWindowVisible(h)) ShowWindowAsync(h, 0);
     }
 
+    /// <summary>Gezgin yeniden başlayınca çubuk yeniden yaratılır.</summary>
+    public static void OnExplorerRestart() { if (!Hidden) return; SetState(1); Reassert(); }
+
     public static void Peek(TimeSpan t)
     {
         if (!Hidden) return;
@@ -187,6 +190,8 @@ public static class TaskbarController
     {
         try { using var p = Process.GetProcessById(pid); p.WaitForExit(); }
         catch (ArgumentException) { }
+        // Bu arada yeni bir kopya açıldıysa çubuğu o yönetir; durum dosyasını elinden alma.
+        if (Mutex.TryOpenExisting(Program.MutexName, out var m)) { m.Dispose(); return; }
         Restore();
     }
 }
@@ -197,6 +202,7 @@ public sealed class ToastMover
     static readonly HashSet<string> Titles = new(StringComparer.OrdinalIgnoreCase)
         { "Yeni bildirim", "New notification", "Neue Benachrichtigung", "Nouvelle notification", "Nueva notificación" };
     readonly DispatcherTimer _timer;
+    public static bool IsToast(IntPtr h) => Titles.Contains(Title(h).Trim());
     IntPtr _hwnd; RECT _original; bool _moved; int _scan;
 
     public ToastMover()
@@ -218,7 +224,7 @@ public sealed class ToastMover
             if (_scan++ % 16 != 0) return;
             _hwnd = IntPtr.Zero; _moved = false;
             for (var h = FindWindowEx(default, default, "Windows.UI.Core.CoreWindow", null); h != IntPtr.Zero; h = FindWindowEx(default, h, "Windows.UI.Core.CoreWindow", null))
-                if (Titles.Contains(Title(h).Trim())) { _hwnd = h; break; }
+                if (IsToast(h)) { _hwnd = h; break; }
             if (_hwnd == IntPtr.Zero) return;
         }
         if (!GetWindowRect(_hwnd, out var r) || r.W == 0) return;

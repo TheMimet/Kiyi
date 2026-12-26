@@ -168,7 +168,7 @@ public sealed partial class IslandWindow : OverlayWindow
 
     void CheckLeave()
     {
-        if (_mode != Mode.Open || _pinned || DateTime.UtcNow < _grace || _draggingOut || Mouse.LeftButton == MouseButtonState.Pressed) { _outside = 0; return; }
+        if (_mode != Mode.Open || _pinned || DateTime.UtcNow < _grace || _draggingOut || (Native.GetAsyncKeyState(1) & 0x8000) != 0) { _outside = 0; return; }
         if (Keyboard.FocusedElement is TextBox && IsActive) { _outside = 0; return; }
         if (!Native.GetCursorPos(out var c)) return;
         var a = _shell.PointToScreen(new Point(-14, -14)); var b = _shell.PointToScreen(new Point(_shell.ActualWidth + 14, _shell.ActualHeight + 14));

@@ -103,6 +103,7 @@ public sealed class DockWindow : OverlayWindow
         if (Vertical) _status.Width = Thickness_; else _status.Height = Thickness_;
         line.Children.Add(content); _root.Children.Add(line);
         Sync(); PlaceDock(); _tick.Start(); StatusTick();
+        Dispatcher.BeginInvoke(() => FitIcons(_items.Count), DispatcherPriority.Loaded); // durum alanının gerçek genişliği ancak şimdi belli
     }
     static void Detach(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
     static void AlignEdge(FrameworkElement e, HorizontalAlignment h, VerticalAlignment v) { e.HorizontalAlignment = h; e.VerticalAlignment = v; }
@@ -146,6 +147,7 @@ public sealed class DockWindow : OverlayWindow
         Native.SHAppBarMessage(3, ref d);
     }
     Native.APPBARDATA Bar() => new() { Size = System.Runtime.InteropServices.Marshal.SizeOf<Native.APPBARDATA>(), Hwnd = Handle };
+    public void ReRegister() { _appbar = false; PlaceDock(); }
     void RemoveAppBar() { if (!_appbar) return; var d = Bar(); Native.SHAppBarMessage(1, ref d); _appbar = false; _barRect = ""; }
 
     // ---- Uygulama düğmeleri ----

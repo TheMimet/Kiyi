@@ -15,15 +15,25 @@ namespace Kiyi;
 
 public static class Program
 {
+    public static string? DiagFolder;
+    public static string MutexName => @"Local\Kiyi" + (Environment.GetEnvironmentVariable("KIYI_VERI") is { Length: > 0 } ? "Deneme" : "");
+
     [STAThread]
     public static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--gozcu" && int.TryParse(args[1], out var pid)) { TaskbarController.RunWatchdog(pid); return 0; }
         if (args.Contains("--geri-al")) { TaskbarController.Restore(); return 0; }
+        int t = Array.IndexOf(args, "--tani");
+        if (t >= 0)
+        {
+            // Tanılama gerçek ayarlara dokunmaz; gözcü süreç de aynı deneme klasörünü kullanır.
+            DiagFolder = t + 1 < args.Length ? args[t + 1] : Path.Combine(AppContext.BaseDirectory, "tani");
+            Environment.SetEnvironmentVariable("KIYI_VERI", Path.Combine(DiagFolder, "veri")); SettingsStore.Folder = Path.Combine(DiagFolder, "veri");
+        }
         bool demo = args.Contains("--demo");
         if (demo) SettingsStore.Folder = Path.Combine(Path.GetTempPath(), "kiyi-demo");
-        using var one = new Mutex(true, @"Local\Kiyi" + (demo ? "Demo" : ""), out bool first);
-        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\KiyiAyar" + (demo ? "Demo" : ""));
+        using var one = new Mutex(true, MutexName + (demo ? "Demo" : ""), out bool first);
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, MutexName + "Ayar" + (demo ? "Demo" : ""));
         if (!first) { wake.Set(); return 0; } // Zaten açık: çalışan kopya ayarları göstersin.
         var app = new App { Demo = demo };
         int i = Array.IndexOf(args, "--cek"); if (i >= 0 && i + 1 < args.Length) app.ShotFolder = args[i + 1];
@@ -80,11 +90,12 @@ public sealed class App : Application
         if (Demo) DemoData.Fill(this);
         else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); }
         ApplySettings();
-        if (!Demo && !SettingsStore.Current.FirstRunDone)
+        if (!Demo && Program.DiagFolder == null && !SettingsStore.Current.FirstRunDone)
         {
             SettingsStore.Current.FirstRunDone = true; SettingsStore.Save(); ShowSettings();
             Island.ShowBanner("rocket", "Kıyı hazır", "Açmak için imleci buraya getir", null, 7);
         }
+        if (Program.DiagFolder != null) Diagnostics.Run(this, Program.DiagFolder);
         if (ShotFolder != null) DemoData.Shoot(this, ShotFolder);
     }
 
@@ -191,7 +202,7 @@ public sealed class App : Application
         if (msg == 0x312 && _hot.TryGetValue(w.ToInt32(), out var what)) { handled = true; if (what == "search") StartPanel.Toggle(FirstDock); else if (SettingsStore.Current.Island.Enabled) Island.Toggle(); }
         else if (msg == 0x31D) Dispatcher.BeginInvoke(ReadClipboard, DispatcherPriority.Background);
         else if (_shellMsg != 0 && msg == _shellMsg) { if ((w.ToInt64() & 0xFFFF) == 0x8006) Shell.Flash(l); else Shell.Refresh(); }
-        else if (_barMsg != 0 && msg == _barMsg) TaskbarController.Reassert();
+        else if (_barMsg != 0 && msg == _barMsg) { TaskbarController.OnExplorerRestart(); foreach (var d in _docks) d.ReRegister(); }
         return IntPtr.Zero;
     }
     void ReadClipboard()
@@ -208,9 +219,11 @@ public sealed class App : Application
         catch (OutOfMemoryException) { }
     }
 
+    bool _hotOff;
+    public void SuspendHotkeys(bool off) { if (Demo || _hotOff == off) return; _hotOff = off; Hotkeys(); }
     void Hotkeys()
     {
-        foreach (var id in _hot.Keys) Native.UnregisterHotKey(_msg!.Handle, id); _hot.Clear(); _hotBad.Clear();
+        foreach (var id in _hot.Keys) Native.UnregisterHotKey(_msg!.Handle, id); _hot.Clear(); if (_hotOff) return; _hotBad.Clear();
         int n = 1; var h = SettingsStore.Current.Hotkeys;
         foreach (var (text, what) in new[] { (h.Search, "search"), (h.Island, "island") })
         {

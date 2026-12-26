@@ -32,13 +32,14 @@ public sealed class MediaService
 {
     readonly Dispatcher _ui; readonly DispatcherTimer _debounce;
     GlobalSystemMediaTransportControlsSessionManager? _mgr;
-    readonly Dictionary<GlobalSystemMediaTransportControlsSession, string> _hooked = new();
+    List<GlobalSystemMediaTransportControlsSession> _all = new(); volatile bool _relist = true;
     GlobalSystemMediaTransportControlsSession? _session;
     string? _preferred; string _artKey = ""; int _gen;
 
     public MediaState? State { get; private set; }
     public List<string> Sources { get; private set; } = new();
     public event Action? Changed;
+    public bool Connected => _mgr != null;
 
     public MediaService(Dispatcher ui)
     {
@@ -52,28 +53,31 @@ public sealed class MediaService
         try
         {
             _mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _mgr.SessionsChanged += (_, _) => Poke();
+            _mgr.SessionsChanged += (_, _) => { _relist = true; Poke(); };
             _mgr.CurrentSessionChanged += (_, _) => Poke();
             Poke();
         }
         catch (Exception e) { Log.Write("medya denetimleri açılamadı", e); }
     }
 
+    void OnMedia(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => Poke();
+    void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => Poke();
+    void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => Poke();
     void Poke() => _ui.BeginInvoke(() => { if (!_debounce.IsEnabled) _debounce.Start(); });
 
     async Task Refresh()
     {
         if (_mgr == null) return;
         int gen = ++_gen;
-        var all = _mgr.GetSessions().ToList();
-        foreach (var s in all)
-            if (_hooked.TryAdd(s, s.SourceAppUserModelId))
-            {
-                s.MediaPropertiesChanged += (_, _) => Poke();
-                s.PlaybackInfoChanged += (_, _) => Poke();
-                s.TimelinePropertiesChanged += (_, _) => Poke();
-            }
-        foreach (var dead in _hooked.Keys.Where(k => !all.Contains(k)).ToList()) _hooked.Remove(dead);
+        if (_relist)
+        {
+            // Yalnızca oturum listesi değişince yeniden bağlan; her yenilemede bağlanmak dinleyici biriktirirdi.
+            _relist = false;
+            foreach (var o in _all) { o.MediaPropertiesChanged -= OnMedia; o.PlaybackInfoChanged -= OnPlayback; o.TimelinePropertiesChanged -= OnTimeline; }
+            _all = _mgr.GetSessions().ToList();
+            foreach (var o in _all) { o.MediaPropertiesChanged += OnMedia; o.PlaybackInfoChanged += OnPlayback; o.TimelinePropertiesChanged += OnTimeline; }
+        }
+        var all = _all;
         Sources = all.Select(s => s.SourceAppUserModelId).Distinct().ToList();
         _session = all.FirstOrDefault(s => s.SourceAppUserModelId == _preferred) ?? _mgr.GetCurrentSession() ?? all.FirstOrDefault();
         if (_session == null) { State = null; _artKey = ""; Changed?.Invoke(); return; }

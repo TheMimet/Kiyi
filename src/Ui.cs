@@ -203,7 +203,13 @@ public abstract class OverlayWindow : Window
         else Native.SetExStyle(Handle, Native.WS_EX_NOACTIVATE);
     }
     /// <summary>Fiziksel piksel cinsinden yerleştirir (farklı ölçekli ekranlarda da doğru).</summary>
-    protected void Place(double x, double y, double w, double h) =>
-        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, (int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h), Native.SWP_NOACTIVATE);
+    protected void Place(double x, double y, double w, double h) { _last = (x, y, w, h); Native.SetWindowPos(Handle, Native.HWND_TOPMOST, (int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h), Native.SWP_NOACTIVATE); }
+    (double X, double Y, double W, double H)? _last;
+    protected override void OnDpiChanged(DpiScale a, DpiScale b)
+    {
+        base.OnDpiChanged(a, b);
+        // WPF ölçek değişince pencereyi kendi boyutlandırır; bizim yerleşimimizi geri koy.
+        Dispatcher.BeginInvoke(() => { if (_last is { } l && Handle != IntPtr.Zero) Place(l.X, l.Y, l.W, l.H); });
+    }
     public void Raise() => Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
 }

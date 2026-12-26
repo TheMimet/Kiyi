@@ -47,7 +47,7 @@ public sealed class AudioService
     }
 
     readonly DispatcherTimer _timer;
-    IAudioEndpointVolume? _out, _in; string _outId = ""; int _tick = -1; DateTime _own;
+    IAudioEndpointVolume? _out, _in; string _outId = "", _inId = ""; int _tick = -1; DateTime _own;
     public double Volume { get; private set; }
     public bool Muted { get; private set; }
     public bool MicMuted { get; private set; }
@@ -64,12 +64,18 @@ public sealed class AudioService
     }
     public void Start() { Poll(); _timer.Start(); }
 
-    static (IAudioEndpointVolume?, string) Open(int flow)
+    static (IAudioEndpointVolume?, string) Open(int flow, string known)
     {
         var en = (IMMDeviceEnumerator)new Enumerator();
-        if (en.GetDefaultAudioEndpoint(flow, 1, out var d) != 0 || d == null) return (null, "");
-        d.GetId(out var id);
-        return d.Activate(typeof(IAudioEndpointVolume).GUID, 23, default, out var o) == 0 ? (o as IAudioEndpointVolume, id) : (null, "");
+        IMMDevice? d = null;
+        try
+        {
+            if (en.GetDefaultAudioEndpoint(flow, 1, out d) != 0 || d == null) return (null, "");
+            d.GetId(out var id);
+            if (id == known) return (null, id); // aynı aygıt: elimizdeki bağlantı geçerli
+            return d.Activate(typeof(IAudioEndpointVolume).GUID, 23, default, out var o) == 0 ? (o as IAudioEndpointVolume, id) : (null, "");
+        }
+        finally { if (d != null) Marshal.ReleaseComObject(d); Marshal.ReleaseComObject(en); }
     }
 
     void Poll()
@@ -80,9 +86,9 @@ public sealed class AudioService
             bool deviceChanged = false;
             if (_tick % 12 == 0)
             {
-                var (o, id) = Open(0);
+                var (o, id) = Open(0, _outId);
                 if (id != _outId) { deviceChanged = true; _out = o; _outId = id; }
-                (_in, _) = Open(1);
+                var (mi, mid) = Open(1, _inId); if (mid != _inId) { _in = mi; _inId = mid; }
             }
             if (_out == null) { if (deviceChanged) Changed?.Invoke(false); return; }
             if (_out.GetMasterVolumeLevelScalar(out var v) != 0 || _out.GetMute(out var m) != 0) { _outId = ""; _tick = -1; return; }
@@ -92,7 +98,8 @@ public sealed class AudioService
             Volume = v; Muted = m; MicMuted = mic;
             Changed?.Invoke(outside);
         }
-        catch (Exception e) { Log.Write("ses", e); _timer.Stop(); _out = null; }
+        catch (Exception e) { if (_timer.Interval.TotalSeconds < 1) Log.Write("ses", e); _out = _in = null; _outId = _inId = ""; _tick = -1; _timer.Interval = TimeSpan.FromSeconds(10); return; }
+        if (_timer.Interval.TotalSeconds > 1) _timer.Interval = TimeSpan.FromMilliseconds(250);
     }
 
     public void Set(double v)

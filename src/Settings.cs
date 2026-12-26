@@ -190,7 +190,8 @@ public static class SettingsStore
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public static string Folder { get; set; } =
+    /// <summary>KIYI_VERI ortam değişkeni verilirse ayarlar orada tutulur (deneme kopyaları için).</summary>
+    public static string Folder { get; set; } = Environment.GetEnvironmentVariable("KIYI_VERI") is { Length: > 0 } v ? v :
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kiyi");
     static string File_ => Path.Combine(Folder, "ayarlar.json");
 

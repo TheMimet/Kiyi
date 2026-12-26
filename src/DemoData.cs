@@ -47,7 +47,7 @@ static class DemoData
 
     static async Task Wait(int ms = 700) => await Task.Delay(ms);
 
-    static void Save(FrameworkElement e, string file, bool solid = false)
+    public static void Save(FrameworkElement e, string file, bool solid = false)
     {
         e.UpdateLayout(); int w = (int)Math.Ceiling(e.ActualWidth), h = (int)Math.Ceiling(e.ActualHeight); const double k = 1.5;
         var v = new DrawingVisual(); using (var d = v.RenderOpen()) { if (solid) d.DrawRectangle(Theme.Get("Solid"), null, new Rect(0, 0, w, h)); d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) }, null, new Rect(0, 0, w, h)); }
