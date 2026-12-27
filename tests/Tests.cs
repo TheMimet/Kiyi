@@ -91,6 +91,42 @@ Directory.Delete(SettingsStore.Folder, true);
     Eq(Logic.Fills((-8, -8, 1928, 1088), m, m, true), false, "yer ayrılmamışken büyütülmüş pencere tam ekran değil");
 }
 
+// Takvim (.ics)
+{
+    string Cal(string body) => "BEGIN:VCALENDAR\r\n" + body.Replace("\n", "\r\n") + "\r\nEND:VCALENDAR";
+    string Ev(string body) => Cal("BEGIN:VEVENT\nUID:1\nSUMMARY:X\n" + body + "\nEND:VEVENT");
+    DateTime D(int y, int m, int d, int h = 0, int mi = 0) => new(y, m, d, h, mi, 0);
+    string Got(string ics, DateTime a, DateTime b) => string.Join(" ", Ics.Parse(ics, a, b).Select(e => e.Start.ToString("MMdd.HHmm")));
+    var year = (a: D(2027, 1, 1), b: D(2028, 1, 1));
+    var one = Ics.Parse(Cal("BEGIN:VEVENT\nUID:a\nSUMMARY:Diş\\, kontrol\n  uzun\nLOCATION:Ev\nDTSTART:20270105T090000\nDTEND:20270105T100000\nBEGIN:VALARM\nTRIGGER:-PT10M\nSUMMARY:alarm\nEND:VALARM\nEND:VEVENT"), year.a, year.b).Single();
+    Eq(one.Title, "Diş, kontrol uzun", "katlanmış satır ve kaçışlar"); Eq(one.End, D(2027, 1, 5, 10), "bitiş"); Eq(one.Place, "Ev", "yer");
+    Eq(Got(Ev("DTSTART:20270105T090000\nRRULE:FREQ=DAILY;COUNT=3"), year.a, year.b), "0105.0900 0106.0900 0107.0900", "her gün, 3 kez");
+    Eq(Got(Ev("DTSTART:20270105T090000\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270115T235959"), year.a, year.b), "0105.0900 0107.0900 0112.0900 0114.0900", "salı ve perşembe");
+    Eq(Got(Ev("DTSTART:20270105T090000\nRRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3"), year.a, year.b), "0105.0900 0119.0900 0202.0900", "iki haftada bir");
+    Eq(Got(Ev("DTSTART:20270131T090000\nRRULE:FREQ=MONTHLY;COUNT=3"), year.a, year.b), "0131.0900 0331.0900 0531.0900", "ayın 31'i olmayan aylar atlanır");
+    Eq(Got(Ev("DTSTART:20270112T090000\nRRULE:FREQ=MONTHLY;BYDAY=2TU;COUNT=2"), year.a, year.b), "0112.0900 0209.0900", "ayın ikinci salısı");
+    Eq(Got(Ev("DTSTART:20270129T090000\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=2"), year.a, year.b), "0129.0900 0226.0900", "ayın son iş günü");
+    Eq(Got(Ev("DTSTART;VALUE=DATE:19800607\nRRULE:FREQ=YEARLY"), year.a, year.b), "0607.0000", "doğum günü");
+    Eq(Got(Ev("DTSTART:20270105T090000\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE:20270106T090000"), year.a, year.b), "0105.0900 0107.0900", "çıkarılan gün");
+    Eq(Got(Cal("BEGIN:VEVENT\nUID:1\nDTSTART:20270105T090000\nRRULE:FREQ=DAILY;COUNT=2\nEND:VEVENT\nBEGIN:VEVENT\nUID:1\nRECURRENCE-ID:20270106T090000\nDTSTART:20270106T150000\nEND:VEVENT"), year.a, year.b), "0105.0900 0106.1500", "taşınan tekrar");
+    Eq(Got(Ev("DTSTART:20270105T090000\nSTATUS:CANCELLED"), year.a, year.b), "", "iptal edilen görünmez");
+    Eq(Got(Ev("DTSTART:20270701T060000Z"), year.a, year.b), TimeZoneInfo.ConvertTimeFromUtc(D(2027, 7, 1, 6), TimeZoneInfo.Local).ToString("MMdd.HHmm"), "UTC yerel saate çevrilir");
+    var ny = Ics.Parse(Ev("DTSTART;TZID=America/New_York:20270310T090000\nRRULE:FREQ=WEEKLY;COUNT=2"), year.a, year.b); Eq((ny[1].Start - ny[0].Start).TotalHours, TimeZoneInfo.Local.IsDaylightSavingTime(ny[1].Start) == TimeZoneInfo.Local.IsDaylightSavingTime(ny[0].Start) ? 167.0 : 168.0, "başka dilimin yaz saati geçişi");
+    Eq(new CalEvent(D(2027, 1, 5), D(2027, 1, 6), true, "", "").On(D(2027, 1, 6)), false, "tam gün etkinliği ertesi güne taşmaz");
+    Eq(Got("bozuk", year.a, year.b), "", "bozuk dosya"); Eq(Got(Ev("DTSTART:20270105T090000\nRRULE:FREQ=HOURLY"), year.a, year.b), "0105.0900", "tanınmayan kural tek sefer sayılır");
+
+    var now = D(2026, 12, 27, 10); // pazar
+    string R(string s, DateTime? day = null) => ReminderText.Parse(s, now, day) is { } r ? $"{r.At:MMdd.HHmm}|{r.Text}|{r.Repeat}" : "yok";
+    Eq(R("15:30 İlaç al"), "1227.1530|İlaç al|Yok", "saat"); Eq(R("9:00 toplantı"), "1228.0900|toplantı|Yok", "geçmiş saat yarına kalır");
+    Eq(R("yarın 9.30 diş hekimi"), "1228.0930|diş hekimi|Yok", "yarın"); Eq(R("20 dk çay"), "1227.1020|çay|Yok", "dakika sonra"); Eq(R("2 saat sonra çamaşır"), "1227.1200|çamaşır|Yok", "saat sonra");
+    Eq(R("her gün 22:00 ilaç"), "1227.2200|ilaç|HerGun", "her gün"); Eq(R("her salı 18:00 spor"), "1229.1800|spor|HerHafta", "her salı"); Eq(R("cuma fatura"), "0101.0900|fatura|Yok", "gün adı");
+    Eq(R("3 Ocak 14:00 sınav"), "0103.1400|sınav|Yok", "tarih"); Eq(R("05.01.2027 vergi"), "0105.0900|vergi|Yok", "sayıyla tarih"); Eq(R("30 Şubat x"), "yok", "olmayan tarih");
+    Eq(R("çay iç"), "yok", "zamansız"); Eq(R("çiçek al", D(2027, 1, 10)), "0110.0900|çiçek al|Yok", "seçili gün"); Eq(R("16:00 kuaför", D(2027, 1, 10)), "0110.1600|kuaför|Yok", "seçili gün ve saat");
+    Eq(R("saat 18:00'de maç"), "1227.1800|maç|Yok", "saat eki"); Eq(ReminderText.Next(D(2026, 12, 20, 9), Repeat.HerHafta, now), D(2027, 1, 3, 9), "sonraki hafta");
+    Eq(Logic.FileQuery("rapor 2026"), "CONTAINS(System.FileName,'\"rapor*\" AND \"2026*\"')", "dosya sorgusu"); Eq(Logic.FileQuery("a'b\") OR 1"), "CONTAINS(System.FileName,'\"a*\" AND \"b*\" AND \"OR*\" AND \"1*\"')", "sorguya kaçış yok"); Eq(Logic.FileQuery("x"), null, "tek harf aranmaz");
+    Eq(Logic.Rate(1536), "1,5 KB/sn", "hız"); Eq(Logic.Rate(12_900_000), "12 MB/sn", "hız MB");
+}
+
 // Bildirim veritabanı: Windows'taki şemanın aynısı, WAL kipinde, yazan bağlantı açıkken okunur
 System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(NoticeDb).Assembly, (name, _, _) => name == "winsqlite3" && !OperatingSystem.IsWindows() ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
 var dbf = Path.Combine(Path.GetTempPath(), "kiyi-" + Guid.NewGuid().ToString("N") + ".db");

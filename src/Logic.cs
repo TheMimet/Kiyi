@@ -59,6 +59,19 @@ public static class Logic
         return !maximizedFrame || reserved || r == m;
     }
 
+    // ---- Dosya arama ve hız ----
+    /// <summary>Windows arama dizini için dosya adı koşulu. Yalnızca harf ve rakam geçer, sorgu dışına çıkılamaz.</summary>
+    public static string? FileQuery(string q)
+    {
+        var words = new string(q.Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6).ToList();
+        return words.Sum(w => w.Length) < 2 ? null : "CONTAINS(System.FileName,'" + string.Join(" AND ", words.Select(w => $"\"{w}*\"")) + "')";
+    }
+    public static string Rate(double bytes)
+    {
+        string[] u = { "B", "KB", "MB", "GB" }; int i = 0; while (bytes >= 1000 && i < 3) { bytes /= 1024; i++; }
+        return bytes.ToString(i > 0 && bytes < 10 ? "0.#" : "0", CultureInfo.GetCultureInfo("tr-TR")) + " " + u[i] + "/sn";
+    }
+
     // ---- Pencere gruplama ----
     /// <summary>Aynı uygulamanın pencerelerini tek düğmede toplayan anahtar.</summary>
     public static string GroupKey(string? appId, string? exePath)
