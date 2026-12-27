@@ -47,15 +47,23 @@ static class DemoData
             var v = new DrawingVisual(); using (var d = v.RenderOpen()) d.DrawRectangle(new LinearGradientBrush(Theme.C(c1), Theme.C(c2), 60), null, new Rect(0, 0, 320, 192)); var rt = new RenderTargetBitmap(320, 192, 96, 96, PixelFormats.Pbgra32); rt.Render(v);
             var f = Path.Combine(dir, i + ".png"); var en = new PngBitmapEncoder(); en.Frames.Add(BitmapFrame.Create(rt)); using (var fs = File.Create(f)) en.Save(fs); walls.Add(new Wallpaper { Id = "ornek-" + i, Thumb = f, Full = f, Title = "Örnek " + i });
         }
+        // Tanıtım görüntüleri için: klasördeki 1.jpg, 2.jpg… örnek resimlerin yerine geçer.
+        ImageSource? art = null;
+        if (Environment.GetEnvironmentVariable("KIYI_ORNEK") is { Length: > 0 } own)
+        {
+            foreach (var w in walls) { var f = Path.Combine(own, w.Id["ornek-".Length..] + ".jpg"); if (File.Exists(f)) w.Thumb = w.Full = f; }
+            var cover = Path.Combine(own, "kapak.jpg"); if (File.Exists(cover)) { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.UriSource = new Uri(cover); b.EndInit(); b.Freeze(); art = b; }
+        }
         a.Wallpapers.SetDemo("sehir", walls);
         var h0 = DateTime.Today.AddHours(DateTime.Now.Hour + 1); s.Weather.City = "İstanbul"; s.Island.Pages.Add("hava");
         a.Weather.SetDemo(new WeatherNow(11.4, 9.2, 2, true, 14, 68, Enumerable.Range(0, 24).Select(i => new WeatherHour(h0.AddHours(i), 11 + 3 * Math.Sin(i / 4.0), new[] { 2, 3, 61, 80, 0 }[i / 5], i < 9)).ToList(), Enumerable.Range(0, 6).Select(i => new WeatherDay(DateTime.Today.AddDays(i), 13 - i % 3, 6 - i % 2, new[] { 2, 61, 80, 3, 0, 71 }[i], new[] { 10, 80, 65, 20, 0, 40 }[i])).ToList()));
-        a.Lyrics.SetDemo(Enumerable.Range(0, 60).Select(i => new LyricLine(TimeSpan.FromSeconds(i * 4), $"Örnek söz satırı {i + 1}")).ToList());
+        var words = new[] { "Işıklar suya iniyor", "Şehir hâlâ uyanık", "Kıyıda ağır ağır yürüyoruz", "Rüzgâr adını soruyor" };
+        a.Lyrics.SetDemo(Enumerable.Range(0, 60).Select(i => new LyricLine(TimeSpan.FromSeconds(i * 4), words[i % words.Length])).ToList());
         var d0 = DateTime.Today; a.Calendar.SetDemo(new() { new(d0, d0.AddDays(1), true, "Ayşe'nin doğum günü", ""), new(d0.AddHours(11), d0.AddHours(12), false, "Proje toplantısı", "Toplantı odası 2"), new(d0.AddDays(2).AddHours(14), d0.AddDays(2).AddHours(15), false, "Diş hekimi", ""), new(d0.AddDays(6).AddHours(19), d0.AddDays(6).AddHours(21), false, "Konser", "") });
         a.Data.Data.Reminders.Add(new Reminder { Text = "İlaç", At = d0.AddHours(22), Repeat = Repeat.HerGun }); s.Island.Pages.Add("sistem");
         a.Load.SetDemo(Enumerable.Range(0, 60).Select(i => new Load(.25 + .15 * Math.Sin(i / 5.0), .58 + i * .0008, 19L << 30, 32L << 30, .4 + .3 * Math.Sin(i / 9.0), .1 + .08 * Math.Sin(i / 2.0), 2_400_000 + 1_500_000 * Math.Sin(i / 4.0), 180_000, new("Tarayıcı", .12, 0), new("Tarayıcı", 0, 3L << 30))).ToList());
         a.Audio.SetDemo(.62);
-        a.Media.SetDemo(new MediaState { Title = "Sahilde Bir Gece", Artist = "Örnek Sanatçı", SourceId = "demo", Playing = true, CanSeek = true, Position = TimeSpan.FromSeconds(83), Duration = TimeSpan.FromSeconds(214) });
+        a.Media.SetDemo(new MediaState { Title = "Sahilde Bir Gece", Artist = "Örnek Sanatçı", SourceId = "demo", Art = art, Playing = true, CanSeek = true, Position = TimeSpan.FromSeconds(83), Duration = TimeSpan.FromSeconds(214) });
     }
 
     static async Task Wait(int ms = 700) => await Task.Delay(ms);
@@ -81,8 +89,12 @@ static class DemoData
             foreach (var e in new[] { DockEdge.Alt, DockEdge.Sol, DockEdge.Ust }) foreach (var sh in new[] { DockShape.Yuzen, DockShape.TamGenislik })
             { SettingsStore.Current.Dock.Edge = e; SettingsStore.Current.Dock.Shape = sh; SettingsStore.Commit(); await Wait(400); Save((FrameworkElement)a.FirstDock!.Content, P($"cubuk-{e}-{sh}")); }
             foreach (var st in new[] { WidgetStyle.Kart, WidgetStyle.Yalin }) { SettingsStore.Current.Widgets.Style = st; foreach (var w in SettingsStore.Current.Widgets.Items) w.On = true; SettingsStore.Commit(); await Wait(900); foreach (var w in a.Widgets) Save(w.Card, P($"arac-{w.Kind}-{st}")); }
+            var look = SettingsStore.Current.Look; SettingsStore.Current.Dock.Edge = DockEdge.Alt; SettingsStore.Current.Dock.Shape = DockShape.Yuzen;
+            foreach (var t in Theme.Presets) { look.Background = t.Background; look.Text = t.Text; look.Accent = t.Accent; SettingsStore.Commit(); await Wait(300); if (a.Island.CanBanner) a.Island.Summon("muzik"); await Wait(700); Save(isl, P("tema-" + t.Name)); Save((FrameworkElement)a.FirstDock!.Content, P("tema-cubuk-" + t.Name)); }
+            look.Background = Theme.Presets[0].Background; look.Text = Theme.Presets[0].Text; look.Accent = Theme.Presets[0].Accent; SettingsStore.Commit(); await Wait(400);
             a.StartPanel.Toggle(null); await Wait(); Save((FrameworkElement)a.StartPanel.Content, P("baslat"));
             foreach (var p in new[] { "gorunum", "duvar", "centik", "cubuk", "baslat", "bildirim", "icerik", "araclar", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
+            a.ShowSettings("duvar"); await Wait(900); a.SettingsUi!.ScrollToEnd(); await Wait(400); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-duvar-secki"), true);
         }
         catch (Exception e) { Log.Write("görüntü alma", e); File.WriteAllText(Path.Combine(dir, "hata.txt"), e.ToString()); code = 1; }
         a.Shutdown(code);

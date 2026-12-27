@@ -56,6 +56,7 @@ public sealed class SettingsWindow : Window
         switch (id) { case "gorunum": Look(p); break; case "duvar": Walls(p); break; case "centik": Island(p); break; case "cubuk": Dock(p); break; case "baslat": Start(p); break; case "bildirim": Notify(p); break; case "icerik": Extras(p); break; case "araclar": WidgetPage(p); break; case "kisayol": Keys(p); break; default: General(p); break; }
         _page.Content = Ui.Scroll(p);
     }
+    public void ScrollToEnd() => (_page.Content as ScrollViewer)?.ScrollToEnd();
     void Rebuild() => Dispatcher.BeginInvoke(() => { var y = (_page.Content as ScrollViewer)?.VerticalOffset ?? 0; Go(_id); (_page.Content as ScrollViewer)?.ScrollToVerticalOffset(y); });
     void Later() { _commit.Stop(); _commit.Start(); }
 
