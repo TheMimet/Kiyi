@@ -6,7 +6,7 @@
 
 Ekranın üstünde canlı bir çentik, altında yeni bir görev çubuğu, hızlı bir Başlat paneli ve kendiliğinden değişen duvar kağıtları.
 
-[**Son sürümü indir**](https://github.com/TheMimet/Kiyi/releases/latest) · Windows 10 (2004+) ve 11, 64 bit · Hesap istemez, veri toplamaz
+[**Kıyı'yı indir**](https://github.com/TheMimet/Kiyi/releases/latest/download/Kiyi-Kurulum.exe) · Windows 10 (2004+) ve 11, 64 bit · Hesap istemez, veri toplamaz
 
 ![Kıyı'nın masaüstündeki görünümü](docs/masaustu.jpg)
 
@@ -75,17 +75,16 @@ Yedi hazır tema var. Renkleri, saydamlığı, köşeleri, yazı tipini ve boyut
 
 ## Kurulum
 
-1. [Son sürümü](https://github.com/TheMimet/Kiyi/releases/latest) indir ve klasörü kalıcı bir yere çıkar. Dosyalar bir arada kalmalı.
-2. `Kiyi.exe` dosyasını çalıştır. Uygulama imzalı olmadığı için Windows uyarı gösterebilir.
+1. [Kiyi-Kurulum.exe](https://github.com/TheMimet/Kiyi/releases/latest/download/Kiyi-Kurulum.exe) dosyasını indir ve çift tıkla. Yönetici izni ya da başka bir program gerekmez.
+2. **Kur**'a bas. Uygulama imzalı olmadığı için Windows önce bir uyarı gösterebilir; "Ek bilgi", sonra "Yine de çalıştır" ile geçilir.
 3. İlk açılışta ayarlar gelir. Çentik açık, görev çubuğu kapalı başlar; istediklerini oradan aç.
 
 | Ne için | Nasıl |
 |---|---|
 | Başlat ve arama | <kbd>Alt</kbd> + <kbd>Space</kbd> |
 | Çentiği aç ya da kapat | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> |
-| Windows'un Başlat menüsüne ekle | `Kiyi.exe --kur` |
-| Windows çubuğu gizli kaldıysa | `Kiyi.exe --geri-al` |
-| Kaldır | Kıyı'dan çık, `Kiyi.exe --kaldir` çalıştır, klasörü sil |
+| Windows çubuğu gizli kaldıysa | Kıyı'yı yeniden aç ya da kurulu klasörde `Kiyi.exe --geri-al` çalıştır |
+| Kaldır | Kıyı'dan çık, Windows Ayarları > Uygulamalar'dan kaldır |
 
 ## Gizlilik
 
@@ -109,6 +108,8 @@ C#, .NET 10 ve WPF. Derlemek için .NET 10 SDK gerekir:
 dotnet publish Kiyi.csproj -c Release -o publish
 cd tests && dotnet run
 ```
+
+Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile üretilir: `kurulum/derle.sh publish 1.0.0 Kiyi-Kurulum.exe`
 
 <details>
 <summary>Kodun düzeni ve tanılama</summary>
