@@ -13,12 +13,12 @@ namespace Kiyi.UI;
 public sealed partial class IslandWindow
 {
     static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
-    bool _draggingOut; DateTime _month = DateTime.Today;
+    bool _draggingOut; DateTime _month = DateTime.Today, _day = DateTime.Today;
 
     UIElement BuildPage(string id) => id switch
     {
         "muzik" => Music(), "bildirim" => Notices(), "takvim" => CalendarPage(), "notlar" => Notes(),
-        "zamanlayici" => TimerPage(), "pano" => Clips(), "raf" => Shelf(), "hava" => WeatherPage(), _ => Controls()
+        "zamanlayici" => TimerPage(), "pano" => Clips(), "raf" => Shelf(), "hava" => WeatherPage(), "sistem" => LoadPage(), _ => Controls()
     };
 
     /// <summary>İçeriği yerinde yenilenen sayfa: veri değişince yalnızca bu kısım yeniden kurulur.</summary>
@@ -119,30 +119,96 @@ public sealed partial class IslandWindow
         return Ui.Rows("auto,*", bar, body);
     });
 
-    UIElement CalendarPage() => Live(() =>
+    UIElement CalendarPage()
     {
-        var now = DateTime.Today;
-        var big = Ui.Col(0, Ui.Text(now.ToString("dddd", Tr), 15, "Accent", FontWeights.SemiBold), Ui.Text(now.Day.ToString(), 68, "Text", FontWeights.SemiBold), Ui.Text(now.ToString("MMMM yyyy", Tr), 14, "Dim"),
-            Ui.Text($"{ISOWeek.GetWeekOfYear(now)}. hafta, yılın {now.DayOfYear}. günü", 12, "Dim"));
-        big.VerticalAlignment = VerticalAlignment.Center;
-        void Go(int d) { _month = _month.AddMonths(d); _refresh?.Invoke(); }
-        var name = Ui.Button(Ui.Text(_month.ToString("MMMM yyyy", Tr), 13.5, "Text", FontWeights.SemiBold), () => { _month = DateTime.Today; _refresh?.Invoke(); }, null, "Bugüne dön");
+        if (_day < DateTime.Today) { _day = DateTime.Today; _month = _day; }
+        var add = new TextBox { Tag = "Hatırlat: yarın 9:30 diş hekimi", FontSize = 12.5, MaxLength = 160 };
+        var list = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch }; var grid = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var hint = Ui.Text("Bir saat ya da gün yaz: 15:30, yarın, 20 dk, her salı", 11.5, "Accent"); hint.Margin = new Thickness(2, 4, 0, 0); hint.Visibility = Visibility.Collapsed; hint.TextWrapping = TextWrapping.Wrap;
+        add.TextChanged += (_, _) => hint.Visibility = Visibility.Collapsed;
+        add.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || add.Text.Trim().Length == 0) return;
+            if (ReminderText.Parse(add.Text, DateTime.Now, _day) is not { } r) { hint.Visibility = Visibility.Visible; return; }
+            add.Clear(); _app.Data.Data.Reminders.Add(r); _day = r.At.Date; _month = _day; _app.Data.Touch();
+        };
+        void Build() { list.Content = Agenda(); grid.Content = MonthGrid(); }
+        _refresh = Build; Build();
+        var left = Ui.Rows("*,auto", list, Ui.Col(0, add, hint)); left.Margin = new Thickness(0, 0, 16, 0);
+        return Ui.Cols("*,264", left, grid);
+    }
+
+    UIElement Agenda()
+    {
+        var now = DateTime.Now; bool today = _day == now.Date;
+        var head = Ui.Col(0, Ui.Text(today ? "Bugün" : _day == now.Date.AddDays(1) ? "Yarın" : _day.ToString("dddd", Tr), 13, "Accent", FontWeights.SemiBold), Ui.Text(_day.ToString("d MMMM", Tr), 24, "Text", FontWeights.SemiBold), Ui.Text($"{ISOWeek.GetWeekOfYear(_day)}. hafta, yılın {_day.DayOfYear}. günü", 11.5, "Dim"));
+        head.Margin = new Thickness(0, 0, 0, 8); var p = Ui.Col(0);
+        void Line(string icon, string when, string text, string? tip, Action? del, bool past)
+        {
+            var t = Ui.Text(text, 13); t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(8, 0, 0, 0); var h = Ui.Text(when, 12.5, "Dim"); h.Margin = new Thickness(8, 0, 0, 0); h.VerticalAlignment = t.VerticalAlignment = VerticalAlignment.Center;
+            var g = Ui.Cols("auto,auto,*,auto", Ui.Icon(icon, 14, "Accent"), h, t, del != null ? Ui.IconButton("x", "Sil", del, 13, 5) : new Border()); g.MinHeight = 27; g.ToolTip = tip ?? text; if (past) g.Opacity = .5; g.Background = Brushes.Transparent; p.Children.Add(g);
+        }
+        foreach (var e in _app.Calendar.Events.Where(e => e.On(_day)))
+            Line("calendar", e.AllDay ? "Tüm gün" : e.Start.Date < _day ? "Sürüyor" : e.Start.ToString("HH:mm"), e.Title, $"{e.Title}\n{(e.AllDay ? "Tüm gün" : $"{e.Start:HH:mm} - {e.End:HH:mm}")}{(e.Place.Length > 0 ? "\n" + e.Place : "")}", null, !e.AllDay && e.End < now);
+        foreach (var r in _app.Data.Data.Reminders.Where(r => Due(r, _day)).OrderBy(r => r.At.TimeOfDay))
+            Line(r.Repeat == Repeat.Yok ? "bell-ring" : "repeat", r.At.ToString("HH:mm"), r.Text, r.Repeat switch { Repeat.HerGun => r.Text + "\nHer gün", Repeat.HerHafta => r.Text + "\nHer hafta", _ => null }, () => { _app.Data.Data.Reminders.Remove(r); _app.Data.Touch(); }, false);
+        if (p.Children.Count == 0)
+        {
+            p.Children.Add(Ui.Text("Bu gün için kayıt yok.", 12.5, "Dim"));
+            if (_app.Data.Data.Calendars.Count == 0) { var b = Ui.Button(Ui.Text("Takvimini bağla", 12), () => { Close_(); _app.ShowSettings("icerik"); }, "Soft"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(b); }
+        }
+        return Ui.Rows("auto,*", head, Ui.Scroll(p));
+    }
+    static bool Due(Reminder r, DateTime day) => r.At.Date == day || r.At.Date < day && (r.Repeat == Repeat.HerGun || r.Repeat == Repeat.HerHafta && (day - r.At.Date).Days % 7 == 0);
+
+    UIElement MonthGrid()
+    {
+        var now = DateTime.Today; void Go(int d) { _month = _month.AddMonths(d); _refresh?.Invoke(); }
+        var name = Ui.Button(Ui.Text(_month.ToString("MMMM yyyy", Tr), 13.5, "Text", FontWeights.SemiBold), () => { _month = _day = DateTime.Today; _refresh?.Invoke(); }, null, "Bugüne dön");
         name.Padding = new Thickness(6, 4, 6, 4); name.HorizontalAlignment = HorizontalAlignment.Left;
         var head = Ui.Cols("*,auto,auto", name, Ui.IconButton("chevron-left", "Önceki ay", () => Go(-1), 15, 6), Ui.IconButton("chevron-right", "Sonraki ay", () => Go(1), 15, 6));
         var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 7, Rows = 7 };
         foreach (var d in new[] { "Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz" }) { var t = Ui.Text(d, 11.5, "Dim"); t.HorizontalAlignment = HorizontalAlignment.Center; g.Children.Add(t); }
-        var start = Logic.GridStart(_month);
+        var start = Logic.GridStart(_month); var busy = new HashSet<DateTime>();
+        for (int i = 0; i < 42; i++) { var d = start.AddDays(i); if (_app.Calendar.Events.Any(e => e.On(d)) || _app.Data.Data.Reminders.Any(r => r.Repeat != Repeat.HerGun && Due(r, d))) busy.Add(d); }
         for (int i = 0; i < 42; i++)
         {
-            var d = start.AddDays(i); bool today = d == now;
-            var t = Ui.Text(d.Day.ToString(), 12.5, today ? "OnAccent" : "Text", today ? FontWeights.SemiBold : null); t.HorizontalAlignment = HorizontalAlignment.Center;
-            if (d.Month != _month.Month) t.Opacity = .32;
-            var b = new Border { Width = 25, Height = 25, CornerRadius = new CornerRadius(12.5), Child = t };
-            if (today) b.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
-            g.Children.Add(b);
+            var d = start.AddDays(i); bool today = d == now, sel = d == _day;
+            var t = Ui.Text(d.Day.ToString(), 12.5, today ? "OnAccent" : "Text", today || sel ? FontWeights.SemiBold : null); t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center;
+            var dot = new System.Windows.Shapes.Ellipse { Width = 3.5, Height = 3.5, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 2), Visibility = busy.Contains(d) ? Visibility.Visible : Visibility.Hidden }; dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, today ? "OnAccentBrush" : "AccentBrush");
+            var c = new Grid(); c.Children.Add(t); c.Children.Add(dot);
+            var b = new Border { Width = 27, Height = 27, CornerRadius = new CornerRadius(13.5), Child = c, BorderThickness = new Thickness(sel && !today ? 1.4 : 0), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            b.SetResourceReference(Border.BorderBrushProperty, "AccentBrush"); if (d.Month != _month.Month) b.Opacity = .32; if (today) b.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; _day = d; if (d.Month != _month.Month) _month = d; _refresh?.Invoke(); };
+            System.Windows.Automation.AutomationProperties.SetName(b, d.ToString("d MMMM dddd", Tr)); g.Children.Add(b);
         }
-        return Ui.Cols("*,290", big, Ui.Rows("auto,*", head, g));
-    });
+        return Ui.Rows("auto,*", head, g);
+    }
+
+    UIElement LoadPage()
+    {
+        var p = _app.Load; _tick = p.Touch; p.Touch();
+        return Live(() =>
+        {
+            if (p.Now is not { } n) return Ui.Empty("activity", "Ölçülüyor");
+            var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 2 };
+            void Tile(string icon, string name, string value, string sub, Func<Load, double>? line, double top = 1)
+            {
+                var v = Ui.Text(value, 20, "Text", FontWeights.SemiBold); v.Margin = new Thickness(0, 4, 0, 0); v.TextTrimming = TextTrimming.CharacterEllipsis; var s = Ui.Text(sub, 11.5, "Dim"); s.TextTrimming = TextTrimming.CharacterEllipsis;
+                var c = Ui.Rows("auto,auto,auto,*", Ui.Row(7, Ui.Icon(icon, 14, "Dim"), Ui.Text(name, 12, "Dim")), v, s, line == null ? new Border() : new Spark { Values = p.History.Select(line).ToArray(), Top = top, Margin = new Thickness(0, 5, 0, 0) });
+                var k = Ui.Card(c, 10); k.Margin = new Thickness(3); g.Children.Add(k);
+            }
+            const double GB = 1L << 30; double net = Math.Max(100_000, p.History.Max(x => x.Down));
+            Tile("cpu", "İşlemci", Pct(n.Cpu), n.TopCpu is { Cpu: > .005 } a ? $"{a.Name}, {Pct(a.Cpu)}" : "Boşta", x => x.Cpu);
+            Tile("memory-stick", "Bellek", Pct(n.Ram), string.Format(Tr, "{0:0.0} / {1:0} GB", n.RamUsed / GB, n.RamTotal / GB), x => x.Ram);
+            Tile("monitor", "Ekran kartı", n.Gpu is { } u ? Pct(u) : "Yok", n.Gpu == null ? "Ölçülemiyor" : "3B kullanımı", n.Gpu == null ? null : x => x.Gpu ?? 0);
+            Tile("hard-drive", "Disk", n.Disk is { } d ? Pct(d) : "Yok", n.Disk == null ? "Ölçülemiyor" : "Etkin süre", n.Disk == null ? null : x => x.Disk ?? 0);
+            Tile("arrow-down-up", "Ağ", Logic.Rate(n.Down), "Gönderilen " + Logic.Rate(n.Up), x => x.Down, net);
+            Tile("app-window", "En çok bellek", n.TopRam?.Name ?? "Yok", n.TopRam is { } r ? r.Memory >= GB ? string.Format(Tr, "{0:0.0} GB", r.Memory / GB) : $"{r.Memory >> 20} MB" : "", null);
+            return g;
+        });
+    }
+    static string Pct(double v) => $"%{v * 100:0}";
 
     UIElement Notes()
     {

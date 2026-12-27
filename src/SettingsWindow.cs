@@ -21,7 +21,7 @@ public sealed class SettingsWindow : Window
     static readonly (string Id, string Title, string Icon)[] Pages =
     {
         ("gorunum", "Görünüm", "palette"), ("duvar", "Duvar kağıdı", "image"), ("centik", "Çentik", "panel-top"), ("cubuk", "Görev çubuğu", "panel-bottom"), ("baslat", "Başlat", "layout-grid"),
-        ("bildirim", "Bildirimler", "bell"), ("icerik", "Hava ve şarkı sözü", "cloud-sun"), ("kisayol", "Kısayollar", "keyboard"), ("genel", "Genel", "settings"),
+        ("bildirim", "Bildirimler", "bell"), ("icerik", "Takvim, hava, söz", "calendar"), ("kisayol", "Kısayollar", "keyboard"), ("genel", "Genel", "settings"),
     };
 
     public SettingsWindow(App app)
@@ -255,6 +255,7 @@ public sealed class SettingsWindow : Window
         var o = Cfg.Start;
         Choice(p, "Başlat düğmesi neyi açsın", "Klavyedeki Windows tuşunu Kısayollar sayfasından ayrıca seçebilirsin.", () => o.Mode, v => o.Mode = v, false, (StartMode.Kiyi, "Kıyı Başlat"), (StartMode.Windows, "Windows Başlat"));
         Range(p, "Genişlik", null, 420, 900, 10, () => o.Width, v => o.Width = v, Px); Range(p, "Yükseklik", null, 400, 900, 10, () => o.Height, v => o.Height = v, Px); Range(p, "Sütun sayısı", null, 4, 9, 1, () => o.Columns, v => o.Columns = (int)v, v => $"{v:0}");
+        Toggle(p, "Aramada dosyaları göster", "Windows'un kendi arama dizinini kullanır, bilgisayarından dışarı bir şey gitmez.", () => o.FileSearch, v => o.FileSearch = v);
         Toggle(p, "Aramada web seçeneğini göster", "Google araması yalnızca sen seçince açılır.", () => o.WebSearch, v => o.WebSearch = v);
         var b = Ui.Button("Başlat'ı aç", () => _app.ToggleStart(null, true), "Primary"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 14, 0, 0); p.Children.Add(b);
     }
@@ -277,6 +278,23 @@ public sealed class SettingsWindow : Window
 
     void Extras(Panel p)
     {
+        Head(p, "Takvim"); Note(p, "Google Takvim, Outlook ya da iCloud'un verdiği .ics adresini yapıştır. Kıyı takvimini yalnızca okur. Adres gizli olduğu için dışa aktarılan ayarlara girmez.");
+        foreach (var c in _app.Data.Data.Calendars.ToList()) Row(p, c.Name, _app.Calendar.Failed(c) ? "Okunamadı, birkaç dakikada bir yeniden denenir." : "Bağlı", Ui.Button("Kaldır", () => { _app.Calendar.Remove(c); Rebuild(); }, "Soft"));
+        var link = new TextBox { Tag = "https://… .ics adresi", FontSize = 13, MaxLength = 2000 }; var said = Ui.Text("", 12.5, "Dim"); said.TextWrapping = TextWrapping.Wrap; said.Margin = new Thickness(2, 5, 0, 0); bool adding = false;
+        async void AddCal()
+        {
+            if (adding) return; if (CalendarService.Clean(link.Text) is not { } url) { said.Text = "Adres https:// ya da webcal:// ile başlamalı."; return; }
+            if (_app.Data.Data.Calendars.Any(x => x.Url == url)) { said.Text = "Bu takvim zaten bağlı."; return; } adding = true; said.Text = "Kontrol ediliyor…";
+            try
+            {
+                var t = await CalendarService.Download(url); var name = System.Text.RegularExpressions.Regex.Match(t, @"^X-WR-CALNAME[^:\r\n]*:(.+?)\r?$", System.Text.RegularExpressions.RegexOptions.Multiline).Groups[1].Value.Trim();
+                _app.Data.Data.Calendars.Add(new CalLink { Url = url, Name = name.Length > 0 ? name : new Uri(url).Host }); _app.Data.Touch(); _app.Calendar.Refresh(); Rebuild();
+            }
+            catch (Exception e) when (Web.Expected(e)) { said.Text = e is FormatException ? "Bu adres bir takvim dosyası vermiyor. Adresin .ics bağlantısı olduğundan emin ol." : "Takvime ulaşılamadı. Adresi ve internet bağlantını kontrol et."; }
+            finally { adding = false; }
+        }
+        link.KeyDown += (_, e) => { if (e.Key == Key.Enter) AddCal(); }; var plus = Ui.Button("Ekle", AddCal, "Primary"); plus.Margin = new Thickness(8, 0, 0, 0); p.Children.Add(Ui.Cols("*,auto", link, plus)); p.Children.Add(said);
+        Choice(p, "Etkinlikten önce haber ver", null, () => Cfg.CalendarLead, v => Cfg.CalendarLead = v, false, (0, "Kapalı"), (5, "5 dk"), (10, "10 dk"), (30, "30 dk"));
         var o = Cfg.Weather; Head(p, "Hava durumu");
         Row(p, o.City.Length > 0 ? o.City : "Şehir seçilmedi", o.City.Length > 0 ? _app.Weather.Now is { } n ? $"{WeatherFeeds.Deg(n.Temp)}, {WeatherFeeds.Describe(n.Code, n.Day).Text.ToLower(System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))}" : _app.Weather.Problem ?? "Yükleniyor" : "Konumun tahmin edilmez, şehrini sen seçersin.",
             o.City.Length > 0 ? Ui.Button("Kaldır", () => { o.City = ""; Cfg.Island.Pages.Remove("hava"); if (Cfg.Island.Pages.Count == 0) Cfg.Island.Pages.AddRange(IslandPages.Default); SettingsStore.Commit(); Rebuild(); }, "Soft") : new Border());

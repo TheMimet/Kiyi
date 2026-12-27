@@ -11,7 +11,7 @@ namespace Kiyi.UI;
 /// <summary>Kıyı'nın Başlat paneli: arama, sabitlenenler, tüm uygulamalar, güç düğmesi.</summary>
 public sealed class StartWindow : OverlayWindow
 {
-    readonly App _app; readonly TextBox _box = new() { Tag = "Uygulama ara ya da işlem yaz (12*3)", FontSize = 15, Padding = new Thickness(14, 10, 14, 10) };
+    readonly App _app; readonly TextBox _box = new() { Tag = "Uygulama ya da dosya ara, işlem yaz (12*3)", FontSize = 15, Padding = new Thickness(14, 10, 14, 10) };
     readonly ContentControl _body = new() { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     readonly Border _panel = new() { CornerRadius = new CornerRadius(20), Padding = new Thickness(18), BorderThickness = new Thickness(1) };
     readonly List<(Button B, Action Run)> _hits = new(); int _sel; bool _all; DateTime _closedAt; bool _menu;
@@ -22,7 +22,8 @@ public sealed class StartWindow : OverlayWindow
     {
         _app = app; Title = "Kıyı Başlat"; Content = _panel;
         _panel.SetResourceReference(Border.BackgroundProperty, "BgBrush"); _panel.SetResourceReference(Border.BorderBrushProperty, "FaintBrush");
-        _box.TextChanged += (_, _) => Fill();
+        _box.TextChanged += (_, _) => { _files.Clear(); _filesFor = ""; Fill(); _wait.Stop(); if (O.FileSearch && !_app.Demo && Logic.FileQuery(_box.Text) != null) _wait.Start(); };
+        _wait.Tick += (_, _) => { _wait.Stop(); FindFiles(_box.Text.Trim()); };
         PreviewKeyDown += Keys;
         Deactivated += (_, _) => { if (!_menu) Close_(); };
         app.Catalog.Changed += () => { if (IsVisible) Fill(); };
@@ -56,6 +57,13 @@ public sealed class StartWindow : OverlayWindow
     }
 
     void Close_() { if (!IsVisible) return; _closedAt = DateTime.UtcNow; Hide(); }
+
+    readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(220) }; List<string> _files = new(); string _filesFor = ""; int _fileAt;
+    async void FindFiles(string q)
+    {
+        var l = await FileSearch.Find(q, 6); if (!IsVisible || q != _box.Text.Trim() || l.Count == 0) return;
+        int sel = _sel; _files = l; _filesFor = q; Fill(); _sel = sel >= _fileAt ? Math.Min(sel + l.Count, _hits.Count - 1) : sel; Mark(); // seçili satır değişmesin
+    }
 
     void Run(Action a) { Close_(); a(); }
     void Launch(PinnedApp a) => Run(() => _app.Report(WindowsActions.Launch(a)));
@@ -122,6 +130,8 @@ public sealed class StartWindow : OverlayWindow
         var apps = _app.Catalog.All.Select(a => (a, s: Logic.Score(q, a.Name))).Where(x => x.s > 0).OrderByDescending(x => x.s).Take(8).ToList();
         foreach (var (a, _) in apps) Add(Row(a), () => Launch(a));
         foreach (var x in Extras.Where(x => Logic.Score(q, x.Name) > 0).Take(3)) { void Go() => Run(() => _app.Report(WindowsActions.Open(x.Uri))); Add(Line(x.Icon, x.Name, "", Go), Go); }
+        _fileAt = _hits.Count;
+        if (_filesFor == q) foreach (var f in _files) { void Go() => Run(() => _app.Report(WindowsActions.Open(f))); var b = Line(System.IO.Directory.Exists(f) ? "folder" : "file-text", System.IO.Path.GetFileName(f), System.IO.Path.GetDirectoryName(f) ?? "", Go); b.ToolTip = f; b.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; var m = new ContextMenu(); m.SetResourceReference(FontFamilyProperty, "AppFont"); m.Items.Add(Ui.Item("Klasörde göster", () => Run(() => WindowsActions.Open("explorer.exe", $"/select,\"{f}\"")))); m.Items.Add(Ui.Item("Yolu kopyala", () => Run(() => _app.CopyText(f)))); Open(m, b); }; Add(b, Go); }
         if (O.WebSearch) { void W() => Run(() => _app.Report(WindowsActions.Open("https://www.google.com/search?q=" + Uri.EscapeDataString(q)))); Add(Line("search", $"\"{q}\" için web'de ara", "Google, varsayılan tarayıcıda", W), W); }
         if (_hits.Count == 0) p.Children.Add(Ui.Empty("search", "Sonuç yok"));
         return p;

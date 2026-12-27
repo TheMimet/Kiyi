@@ -286,7 +286,7 @@ public sealed class TodoItem { public string Text { get; set; } = ""; public boo
 /// <summary>Notlar, yapılacaklar, raf (diskte) ve pano geçmişi (yalnızca bellekte).</summary>
 public sealed class UserData
 {
-    public sealed class Doc { public string Note { get; set; } = ""; public List<TodoItem> Todos { get; set; } = new(); public List<string> Shelf { get; set; } = new(); }
+    public sealed class Doc { public string Note { get; set; } = ""; public List<TodoItem> Todos { get; set; } = new(); public List<string> Shelf { get; set; } = new(); public List<CalLink> Calendars { get; set; } = new(); public List<Reminder> Reminders { get; set; } = new(); }
     static string File_ => Path.Combine(SettingsStore.Folder, "veriler.json");
     readonly DispatcherTimer _save;
     public Doc Data { get; private set; } = new();
@@ -298,7 +298,7 @@ public sealed class UserData
         _save = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(600) };
         _save.Tick += (_, _) => Flush();
     }
-    public void Load() { Data = SettingsStore.ReadJson<Doc>(File_) ?? new(); Data.Todos ??= new(); Data.Shelf ??= new(); Data.Note ??= ""; }
+    public void Load() { Data = SettingsStore.ReadJson<Doc>(File_) ?? new(); Data.Todos ??= new(); Data.Shelf ??= new(); Data.Note ??= ""; Data.Calendars ??= new(); Data.Reminders ??= new(); }
     public void Touch(bool notify = true) { _save.Stop(); _save.Start(); if (notify) Changed?.Invoke(); }
     public void Flush() { if (!_save.IsEnabled) return; _save.Stop(); SettingsStore.WriteJson(File_, Data); }
 

@@ -63,7 +63,9 @@ public sealed partial class IslandWindow : OverlayWindow
         app.Weather.Changed += () => { UpdateIdle(); if (_page == "hava") _refresh?.Invoke(); };
         app.Lyrics.Changed += () => { if (_page == "muzik") _refresh?.Invoke(); };
         app.Radios.Changed += () => { if (_page == "kontrol") _tick?.Invoke(); };
-        app.Data.Changed += () => { if (_page is "notlar" or "pano" or "raf") _refresh?.Invoke(); };
+        app.Calendar.Changed += () => { if (_page == "takvim") _refresh?.Invoke(); };
+        app.Load.Changed += () => { if (_page == "sistem") _refresh?.Invoke(); };
+        app.Data.Changed += () => { if (_page is "notlar" or "pano" or "raf" or "takvim") _refresh?.Invoke(); };
         app.Timer.Changed += () => { UpdateIdle(); if (_page == "zamanlayici") _refresh?.Invoke(); };
         app.Timer.Finished += l => { System.Media.SystemSounds.Exclamation.Play(); ShowBanner("timer", l.Length > 0 ? l : "Zamanlayıcı", "Süre doldu", null, 8); };
         app.Audio.Changed += outside => { if (outside && O.VolumePopup && _mode != Mode.Open) ShowVolume(); if (_page == "kontrol" || _page == "muzik") _tick?.Invoke(); };
@@ -268,6 +270,7 @@ public sealed partial class IslandWindow : OverlayWindow
         ShowBanner("bell", hide ? n.App : n.Title, hide ? "Yeni bildirim" : n.Body.Length > 0 ? n.Body.Replace('\n', ' ') : n.App, n, SettingsStore.Current.Notifications.Seconds);
     }
 
+    public bool CanBanner => _mode != Mode.Open && !_hiddenByFullscreen;
     public void ShowBanner(string icon, string title, string body, Notice? n, double seconds)
     {
         if (_mode == Mode.Open || _hiddenByFullscreen) return;

@@ -197,6 +197,20 @@ public sealed class LiveThumb : FrameworkElement
 }
 
 /// <summary>Zamanlayıcı halkası.</summary>
+/// <summary>Son ölçümlerin küçük çizgisi.</summary>
+public sealed class Spark : FrameworkElement
+{
+    public double[] Values { get; set; } = Array.Empty<double>();
+    public double Top { get; set; } = 1;
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight; if (w < 4 || h < 4 || Values.Length < 2) return; const int n = 60; double step = w / (n - 1);
+        Point P(int i) => new(w - (Values.Length - 1 - i) * step, h - 1 - Math.Clamp(Values[i] / Top, 0, 1) * (h - 2));
+        StreamGeometry Path(bool fill) { var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(fill ? new Point(P(0).X, h) : P(0), fill, fill); for (int i = fill ? 0 : 1; i < Values.Length; i++) c.LineTo(P(i), !fill, true); if (fill) c.LineTo(new Point(w, h), false, false); } g.Freeze(); return g; }
+        dc.DrawGeometry(Theme.Get("AccentSoft"), null, Path(true)); dc.DrawGeometry(null, new Pen(Theme.Get("Accent"), 1.5) { LineJoin = PenLineJoin.Round }, Path(false));
+    }
+}
+
 public sealed class ProgressArc : FrameworkElement
 {
     public double Value { get; set; }

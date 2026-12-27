@@ -70,18 +70,18 @@ public sealed class IslandOptions
 
 public static class IslandPages
 {
-    public static readonly string[] All = { "muzik", "bildirim", "takvim", "notlar", "zamanlayici", "pano", "raf", "kontrol", "hava" };
+    public static readonly string[] All = { "muzik", "bildirim", "takvim", "notlar", "zamanlayici", "pano", "raf", "kontrol", "hava", "sistem" };
     /// <summary>Sonradan eklenen sayfalar kendiliğinden açılmaz.</summary>
     public static readonly string[] Default = All[..8];
     public static string Title(string id) => id switch
     {
         "muzik" => "Müzik", "bildirim" => "Bildirimler", "takvim" => "Takvim", "notlar" => "Notlar",
-        "zamanlayici" => "Zamanlayıcı", "pano" => "Pano", "raf" => "Dosya rafı", "hava" => "Hava durumu", "kontrol" => "Hızlı ayarlar", _ => id
+        "zamanlayici" => "Zamanlayıcı", "pano" => "Pano", "raf" => "Dosya rafı", "hava" => "Hava durumu", "sistem" => "Sistem", "kontrol" => "Hızlı ayarlar", _ => id
     };
     public static string Icon(string id) => id switch
     {
         "muzik" => "music", "bildirim" => "bell", "takvim" => "calendar", "notlar" => "notebook-pen",
-        "zamanlayici" => "timer", "pano" => "clipboard", "raf" => "folder-open", "hava" => "cloud-sun", _ => "sliders-horizontal"
+        "zamanlayici" => "timer", "pano" => "clipboard", "raf" => "folder-open", "hava" => "cloud-sun", "sistem" => "activity", _ => "sliders-horizontal"
     };
 }
 
@@ -123,6 +123,8 @@ public sealed class StartOptions
     public double Height { get; set; } = 600;
     public int Columns { get; set; } = 6;
     public bool WebSearch { get; set; } = true;
+    /// <summary>Windows arama dizininde dosya adı arar; internete çıkmaz.</summary>
+    public bool FileSearch { get; set; } = true;
     public List<PinnedApp> Pins { get; set; } = new();
 }
 
@@ -177,6 +179,8 @@ public sealed class Settings
     public HotkeyOptions Hotkeys { get; set; } = new();
     public WallpaperOptions Wallpaper { get; set; } = new();
     public WeatherOptions Weather { get; set; } = new();
+    /// <summary>Etkinlikten kaç dakika önce haber verilsin; 0 kapalı.</summary>
+    public int CalendarLead { get; set; } = 10;
 
     /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
     public void Normalize()
@@ -208,6 +212,7 @@ public sealed class Settings
         Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= "";
         Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
         Weather.City ??= ""; if (!(Math.Abs(Weather.Lat) <= 90 && Math.Abs(Weather.Lon) <= 180)) { Weather.City = ""; Weather.Lat = Weather.Lon = 0; }
+        CalendarLead = Math.Clamp(CalendarLead, 0, 120);
         Hotkeys.Search ??= ""; Hotkeys.Island ??= "";
     }
 

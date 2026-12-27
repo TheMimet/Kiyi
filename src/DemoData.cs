@@ -51,6 +51,9 @@ static class DemoData
         var h0 = DateTime.Today.AddHours(DateTime.Now.Hour + 1); s.Weather.City = "İstanbul"; s.Island.Pages.Add("hava");
         a.Weather.SetDemo(new WeatherNow(11.4, 9.2, 2, true, 14, 68, Enumerable.Range(0, 24).Select(i => new WeatherHour(h0.AddHours(i), 11 + 3 * Math.Sin(i / 4.0), new[] { 2, 3, 61, 80, 0 }[i / 5], i < 9)).ToList(), Enumerable.Range(0, 6).Select(i => new WeatherDay(DateTime.Today.AddDays(i), 13 - i % 3, 6 - i % 2, new[] { 2, 61, 80, 3, 0, 71 }[i], new[] { 10, 80, 65, 20, 0, 40 }[i])).ToList()));
         a.Lyrics.SetDemo(Enumerable.Range(0, 60).Select(i => new LyricLine(TimeSpan.FromSeconds(i * 4), $"Örnek söz satırı {i + 1}")).ToList());
+        var d0 = DateTime.Today; a.Calendar.SetDemo(new() { new(d0, d0.AddDays(1), true, "Ayşe'nin doğum günü", ""), new(d0.AddHours(11), d0.AddHours(12), false, "Proje toplantısı", "Toplantı odası 2"), new(d0.AddDays(2).AddHours(14), d0.AddDays(2).AddHours(15), false, "Diş hekimi", ""), new(d0.AddDays(6).AddHours(19), d0.AddDays(6).AddHours(21), false, "Konser", "") });
+        a.Data.Data.Reminders.Add(new Reminder { Text = "İlaç", At = d0.AddHours(22), Repeat = Repeat.HerGun }); s.Island.Pages.Add("sistem");
+        a.Load.SetDemo(Enumerable.Range(0, 60).Select(i => new Load(.25 + .15 * Math.Sin(i / 5.0), .58 + i * .0008, 19L << 30, 32L << 30, .4 + .3 * Math.Sin(i / 9.0), .1 + .08 * Math.Sin(i / 2.0), 2_400_000 + 1_500_000 * Math.Sin(i / 4.0), 180_000, new("Tarayıcı", .12, 0), new("Tarayıcı", 0, 3L << 30))).ToList());
         a.Audio.SetDemo(.62);
         a.Media.SetDemo(new MediaState { Title = "Sahilde Bir Gece", Artist = "Örnek Sanatçı", SourceId = "demo", Playing = true, CanSeek = true, Position = TimeSpan.FromSeconds(83), Duration = TimeSpan.FromSeconds(214) });
     }
