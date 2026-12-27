@@ -16,7 +16,10 @@ public sealed class NotificationService
 {
     readonly Dispatcher _ui; readonly CancellationTokenSource _stop = new();
     public ObservableCollection<Notice> Items { get; } = new();
-    public int Unread { get; private set; }
+    readonly List<Notice> _unread = new();
+    public int Unread => _unread.Count;
+    public int UnreadOf(Func<string, bool> app) => _unread.Count(n => app(n.AppId));
+    public void MarkRead(Func<string, bool> app) { if (_unread.RemoveAll(n => app(n.AppId)) > 0) Changed?.Invoke(); }
     /// <summary>null: çalışıyor. Doluysa kullanıcıya gösterilecek neden.</summary>
     public string? Problem { get; private set; }
     public event Action<Notice>? Arrived;
@@ -82,13 +85,13 @@ public sealed class NotificationService
             if (o.MutedApps.Contains(n.AppId)) continue;
             Items.Insert(0, n);
             if (!announce) continue;
-            Unread++;
+            _unread.Add(n);
             if (o.ShowInIsland && !o.Quiet) Arrived?.Invoke(n);
         }
         while (Items.Count > 60) Items.RemoveAt(Items.Count - 1);
         Changed?.Invoke();
     }
-    public void MarkRead() { if (Unread == 0) return; Unread = 0; Changed?.Invoke(); }
-    public void Remove(Notice n) { Items.Remove(n); Changed?.Invoke(); }
-    public void Clear() { Items.Clear(); Unread = 0; Changed?.Invoke(); }
+    public void MarkRead() { if (Unread == 0) return; _unread.Clear(); Changed?.Invoke(); }
+    public void Remove(Notice n) { Items.Remove(n); _unread.Remove(n); Changed?.Invoke(); }
+    public void Clear() { Items.Clear(); _unread.Clear(); Changed?.Invoke(); }
 }

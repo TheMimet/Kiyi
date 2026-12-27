@@ -47,6 +47,11 @@ static class Diagnostics
             W($"Bilgi  ağ={a.Status.Net} pil={a.Status.HasBattery} bellek=%{a.Status.Ram * 100:0} koyu={WindowsActions.DarkMode} vurgu={(WindowsActions.AccentColor() != null)}");
             foreach (var k in new[] { s.Hotkeys.Search, s.Hotkeys.Island }) W($"Bilgi  kısayol {k}: {(a.HotkeyProblem(k) == null ? "alındı" : "başka uygulamada")}");
 
+            a.Radios.Refresh(); a.Brightness.Refresh(); await Task.Delay(2500); W($"Bilgi  Bluetooth={(a.Radios.Has(Windows.Devices.Radios.RadioKind.Bluetooth))} Wi-Fi={(a.Radios.Has(Windows.Devices.Radios.RadioKind.WiFi))} parlaklık={(a.Brightness.Available ? $"%{a.Brightness.Value * 100:0}" : "desteklenmiyor")}");
+            try { var city = (await WeatherService.Find("Ankara")).First(); s.Weather.City = city.Name; s.Weather.Lat = city.Lat; s.Weather.Lon = city.Lon; a.Weather.Refresh(); T("Hava durumu", await Until(() => a.Weather.Now != null, 15000), a.Weather.Problem ?? $"{a.Weather.Now?.Days.Count} gün"); s.Weather.City = ""; } catch (Exception e) { T("Hava durumu", false, e.GetType().Name + ": " + e.Message); }
+            try { var l = LyricsFeeds.ParseSearch(await Web.Http.GetStringAsync(LyricsFeeds.Url("Yellow", "Coldplay")), TimeSpan.FromSeconds(267)); T("Şarkı sözü", l.Count > 10, $"{l.Count} satır"); } catch (Exception e) { T("Şarkı sözü", false, e.GetType().Name + ": " + e.Message); }
+            int wins = 0; void Win() => wins++; a.WinKey.Start += Win; a.WinKey.Apply(true, false); W($"Bilgi  Windows tuşu dinleyicisi kuruldu={a.WinKey.Installed}"); a.WinKey.Apply(false, false); a.WinKey.Start -= Win; T("Windows tuşu dinleyicisi", a.WinKey.WasInstalled);
+
             // Sessiz bir parça çalıp medya denetimlerini uçtan uca sına
             if (a.Media.Connected) using (var mp = new Windows.Media.Playback.MediaPlayer())
             {
@@ -90,6 +95,8 @@ static class Diagnostics
             int want = (int)Math.Ceiling(DockWindow.Reserved * Native.Scale(Native.PrimaryMonitor()));
             T("Çalışma alanı çubuk kadar daralıyor", Math.Abs(mon.B - during.B - want) <= 2, $"önce {R(before)}, şimdi {R(during)}, beklenen pay {want}");
             foreach (var e in new[] { DockEdge.Ust, DockEdge.Sol, DockEdge.Sag, DockEdge.Alt }) { s.Dock.Edge = e; SettingsStore.Commit(); await Task.Delay(900); var w = Work(); int gap = e switch { DockEdge.Ust => w.T - mon.T, DockEdge.Sol => w.L - mon.L, DockEdge.Sag => mon.R - w.R, _ => mon.B - w.B }; T($"Kenar {e}", Math.Abs(gap - want) <= 2, $"pay {gap}"); }
+            var pv = await a.FirstDock!.TryPreview(); T("Canlı pencere önizlemesi", pv.Live > 0 && pv.Live == pv.Windows, $"{pv.Live}/{pv.Windows} pencere");
+            var cap = EventService.Caps; Native.Press(0x14); T("Caps Lock olayı", await Until(() => EventService.Caps != cap, 1500)); Native.Press(0x14); await Until(() => EventService.Caps == cap, 1500);
             var screens = System.Windows.Forms.Screen.AllScreens;
             if (screens.Length > 1)
             {
@@ -97,6 +104,7 @@ static class Diagnostics
                 bool all = System.Windows.Forms.Screen.AllScreens.All(x => { var mi = Native.MonitorInfo(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)); return Math.Abs(mi.Monitor.B - mi.Work.B - (int)Math.Ceiling(DockWindow.Reserved * Native.Scale(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)))) <= 2; });
                 T("Her ekranda bir çubuk", a.DockCount == screens.Length && all, $"{a.DockCount} çubuk, {screens.Length} ekran"); s.Dock.AllMonitors = false; SettingsStore.Commit(); await Task.Delay(800);
             }
+            await FullscreenTest(a, T, Until);
             Native.Press(0x5B); await Task.Delay(1500); Native.Press(0x1B); T("Başlat menüsünden sonra çubuk gizli kalıyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 3000));
             DemoData.Save((FrameworkElement)a.FirstDock!.Content, Path.Combine(dir, "cubuk.png"));
             TaskbarController.Peek(TimeSpan.FromSeconds(3)); T("Tepsi düğmesi çubuğu gösteriyor", await Until(() => Bars().Any(Native.IsWindowVisible), 1500)); T("ve yeniden gizliyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 5000));
@@ -129,6 +137,30 @@ static class Diagnostics
     }
 
     /// <summary>Duvar kağıdı kaynakları ve masaüstüne uygulama; sonunda eski resim ve yerleşim geri konur.</summary>
+    /// <summary>Bir ekranda tam ekran pencere varken çubuk kaybolmalı; odak öteki ekrana geçse de geri gelmemeli.</summary>
+    static async Task FullscreenTest(App a, Action<string, bool, string> T, Func<Func<bool>, int, Task<bool>> until)
+    {
+        var dock = a.FirstDock!; var m = Native.MonitorInfo(dock.Monitor).Monitor; double k = Native.Scale(dock.Monitor);
+        Window Make(string title, Native.RECT r)
+        {
+            var w = new Window { Title = title, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = System.Windows.Media.Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual, Left = r.L / k, Top = r.T / k, Width = r.W / k, Height = r.H / k };
+            w.Show(); Native.SetWindowPos(new System.Windows.Interop.WindowInteropHelper(w).Handle, default, r.L, r.T, r.W, r.H, 0x14); w.Activate(); return w;
+        }
+        var film = Make("Kıyı tam ekran denemesi", m);
+        try
+        {
+            T("Tam ekranda çubuk gizleniyor", await until(() => !dock.IsVisible, 3000), "");
+            var other = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(x => !x.Bounds.Contains(m.L + 5, m.T + 5));
+            if (other != null)
+            {
+                var b = other.Bounds; var work = Make("Kıyı ikinci pencere", new Native.RECT { L = b.X + 100, T = b.Y + 100, R = b.X + 500, B = b.Y + 400 });
+                await Task.Delay(1500); T("Odak öteki ekrana geçince de gizli kalıyor", !dock.IsVisible, $"odak ikinci pencerede={work.IsActive}"); work.Close();
+            }
+        }
+        finally { film.Close(); }
+        T("Tam ekran bitince çubuk geri geliyor", await until(() => dock.IsVisible, 3000), "");
+    }
+
     static async Task Walls(App a, Action<string, bool, string> T, Action<string> W)
     {
         var ws = a.Wallpapers; var counts = new List<string>(); int empty = 0; var pick = new Dictionary<string, Wallpaper>();
@@ -175,8 +207,8 @@ static class Diagnostics
                     case 7: if (a.Timer.Active) a.Timer.Cancel(); else a.Timer.Start(TimeSpan.FromSeconds(In(1, 8)), "Deneme"); break;
                     case 8: a.StartPanel.Toggle(rnd.Next(2) == 0 ? a.FirstDock : null); break;
                     case 9: a.Island.Toggle(); break;
-                    case 10: if (a.SettingsUi != null && rnd.Next(3) == 0) a.SettingsUi.Close(); else a.ShowSettings(new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel", "duvar" }[rnd.Next(8)]); break;
-                    default: a.Island.Summon(IslandPages.All[rnd.Next(8)]); break;
+                    case 10: if (a.SettingsUi != null && rnd.Next(3) == 0) a.SettingsUi.Close(); else a.ShowSettings(new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel", "duvar", "icerik" }[rnd.Next(IslandPages.All.Length)]); break;
+                    default: a.Island.Summon(IslandPages.All[rnd.Next(9)]); break;
                 }
             }
             catch (Exception e) { Log.Write("dayanıklılık", e); }

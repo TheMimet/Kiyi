@@ -34,6 +34,8 @@ public sealed class Appearance
     public string Text { get; set; } = "#F4F3EF";
     public string Accent { get; set; } = "#F2B45C";
     public bool UseWindowsAccent { get; set; }
+    /// <summary>Renkler masaüstü resminden çıkarılır ve onunla değişir.</summary>
+    public bool FromWallpaper { get; set; }
     public double Opacity { get; set; } = 0.94;
     public string Font { get; set; } = "Segoe UI Variable Text";
     public double Scale { get; set; } = 1.0;
@@ -59,21 +61,27 @@ public sealed class IslandOptions
     public bool Clock24h { get; set; } = true;
     public bool ShowSeconds { get; set; }
     public bool VolumePopup { get; set; } = true;
-    public List<string> Pages { get; set; } = new(IslandPages.All);
+    /// <summary>Caps Lock, mikrofon, ses aygıtı ve şarj değişince kısa bilgi.</summary>
+    public bool Events { get; set; } = true;
+    /// <summary>Şarkı adı LRCLIB'e gönderildiği için kapalı başlar.</summary>
+    public bool Lyrics { get; set; }
+    public List<string> Pages { get; set; } = new(IslandPages.Default);
 }
 
 public static class IslandPages
 {
-    public static readonly string[] All = { "muzik", "bildirim", "takvim", "notlar", "zamanlayici", "pano", "raf", "kontrol" };
+    public static readonly string[] All = { "muzik", "bildirim", "takvim", "notlar", "zamanlayici", "pano", "raf", "kontrol", "hava" };
+    /// <summary>Sonradan eklenen sayfalar kendiliğinden açılmaz.</summary>
+    public static readonly string[] Default = All[..8];
     public static string Title(string id) => id switch
     {
         "muzik" => "Müzik", "bildirim" => "Bildirimler", "takvim" => "Takvim", "notlar" => "Notlar",
-        "zamanlayici" => "Zamanlayıcı", "pano" => "Pano", "raf" => "Dosya rafı", "kontrol" => "Hızlı ayarlar", _ => id
+        "zamanlayici" => "Zamanlayıcı", "pano" => "Pano", "raf" => "Dosya rafı", "hava" => "Hava durumu", "kontrol" => "Hızlı ayarlar", _ => id
     };
     public static string Icon(string id) => id switch
     {
         "muzik" => "music", "bildirim" => "bell", "takvim" => "calendar", "notlar" => "notebook-pen",
-        "zamanlayici" => "timer", "pano" => "clipboard", "raf" => "folder-open", _ => "sliders-horizontal"
+        "zamanlayici" => "timer", "pano" => "clipboard", "raf" => "folder-open", "hava" => "cloud-sun", _ => "sliders-horizontal"
     };
 }
 
@@ -93,6 +101,8 @@ public sealed class DockOptions
     public bool AutoHide { get; set; }
     public bool AllMonitors { get; set; }
     public bool ShowLabels { get; set; }
+    public bool Previews { get; set; } = true;
+    public bool ShowBadges { get; set; } = true;
     public bool ShowStart { get; set; } = true;
     public StartIcon StartIcon { get; set; } = StartIcon.Windows;
     public bool ShowClock { get; set; } = true;
@@ -137,10 +147,22 @@ public sealed class WallpaperOptions
     public string Folder { get; set; } = "";
 }
 
+public sealed class WeatherOptions
+{
+    /// <summary>Boşken hiçbir istek gitmez; konum tahmin edilmez.</summary>
+    public string City { get; set; } = "";
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+    public bool InIsland { get; set; } = true;
+}
+
 public sealed class HotkeyOptions
 {
     public string Search { get; set; } = "Alt+Space";
     public string Island { get; set; } = "Ctrl+Shift+Space";
+    /// <summary>Windows tuşu Kıyı Başlat'ı açar. Klavye dinlendiği için kapalı başlar.</summary>
+    public bool WinKey { get; set; }
+    public bool WinNumbers { get; set; }
 }
 
 public sealed class Settings
@@ -154,11 +176,12 @@ public sealed class Settings
     public NotificationOptions Notifications { get; set; } = new();
     public HotkeyOptions Hotkeys { get; set; } = new();
     public WallpaperOptions Wallpaper { get; set; } = new();
+    public WeatherOptions Weather { get; set; } = new();
 
     /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
     public void Normalize()
     {
-        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new(); Wallpaper ??= new();
+        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new(); Wallpaper ??= new(); Weather ??= new();
         Look.Background = Hex(Look.Background, "#101216"); Look.Text = Hex(Look.Text, "#F4F3EF"); Look.Accent = Hex(Look.Accent, "#F2B45C");
         Look.Opacity = Clamp(Look.Opacity, .3, 1, .94);
         Look.Scale = Clamp(Look.Scale, .8, 1.5, 1);
@@ -170,7 +193,7 @@ public sealed class Settings
         Island.Offset = Clamp(Island.Offset, -100, 100, 0);
         Island.HoverDelayMs = Math.Clamp(Island.HoverDelayMs, 0, 1000);
         Island.Pages = (Island.Pages ?? new()).Where(p => IslandPages.All.Contains(p)).Distinct().ToList();
-        if (Island.Pages.Count == 0) Island.Pages = new(IslandPages.All);
+        if (Island.Pages.Count == 0) Island.Pages = new(IslandPages.Default);
         Dock.IconSize = Clamp(Dock.IconSize, 18, 64, 30);
         Dock.Padding = Clamp(Dock.Padding, 2, 24, 8);
         Dock.Radius = Clamp(Dock.Radius, 0, 40, 18);
@@ -184,6 +207,7 @@ public sealed class Settings
         Notifications.MutedApps ??= new();
         Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= "";
         Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
+        Weather.City ??= ""; if (!(Math.Abs(Weather.Lat) <= 90 && Math.Abs(Weather.Lon) <= 180)) { Weather.City = ""; Weather.Lat = Weather.Lon = 0; }
         Hotkeys.Search ??= ""; Hotkeys.Island ??= "";
     }
 

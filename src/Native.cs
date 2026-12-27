@@ -60,6 +60,11 @@ public static unsafe class Native
     [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
     [DllImport("dwmapi", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetWindowRect(IntPtr h, int a, out RECT v, int size);
     [DllImport("dwmapi")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    [StructLayout(LayoutKind.Sequential)] public struct THUMBPROPS { public uint Flags; public RECT Dest, Source; public byte Opacity; [MarshalAs(UnmanagedType.Bool)] public bool Visible, ClientOnly; }
+    [DllImport("dwmapi")] public static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr id);
+    [DllImport("dwmapi")] public static extern int DwmUnregisterThumbnail(IntPtr id);
+    [DllImport("dwmapi")] public static extern int DwmQueryThumbnailSourceSize(IntPtr id, out SIZE s);
+    [DllImport("dwmapi")] public static extern int DwmUpdateThumbnailProperties(IntPtr id, ref THUMBPROPS p);
     [DllImport("shell32")] public static extern UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
     [DllImport("powrprof")] public static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
     [DllImport("kernel32")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

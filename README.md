@@ -26,10 +26,12 @@ Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`
 - `NoticeDb.cs`, `Notifications.cs`: Windows bildirimlerini salt okunur okuma
 - `Media.cs`, `SystemServices.cs`, `Apps.cs`: müzik, ses, pil, ağ, uygulama listesi, simgeler
 - `IslandWindow.cs`, `IslandPages.cs`, `DockWindow.cs`, `StartWindow.cs`, `SettingsWindow.cs`: arayüz
+- `Feeds.cs`, `Online.cs`: hava durumu, şarkı sözü, duvar kağıdından renk
+- `Keyboard.cs`, `Hardware.cs`: Windows tuşu; Bluetooth, Wi-Fi, parlaklık ve olay baloncukları
 - `Logic.cs`, `Settings.cs`: Windows'a bağlı olmayan, testli kısım
 
 ## Veriler
-Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. İnternete yalnızca kullanıcı "web'de ara"yı seçince çıkılır.
+Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. İnternete şu durumlarda çıkılır: "web'de ara" seçilince, duvar kağıdı seçkisi kullanılınca (Wallhaven, Bing), hava durumu için şehir seçilince (Open-Meteo) ve şarkı sözü açılınca (LRCLIB; şarkının adı ve sanatçısı gönderilir). Son ikisi kapalı başlar.
 
 Simgeler: [Lucide](https://lucide.dev), ISC lisansı.
 

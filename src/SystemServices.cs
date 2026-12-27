@@ -46,6 +46,75 @@ public sealed class AudioService
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
     }
 
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2 { [PreserveSig] int GetAudioSessionControl(IntPtr g, uint f, out IntPtr c); [PreserveSig] int GetSimpleAudioVolume(IntPtr g, uint f, out IntPtr v); [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator? e); }
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object? s); }
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int s); [PreserveSig] int GetDisplayName(out IntPtr s); [PreserveSig] int SetDisplayName(IntPtr s, IntPtr c); [PreserveSig] int GetIconPath(out IntPtr s); [PreserveSig] int SetIconPath(IntPtr s, IntPtr c);
+        [PreserveSig] int GetGroupingParam(out Guid g); [PreserveSig] int SetGroupingParam(in Guid g, IntPtr c); [PreserveSig] int RegisterAudioSessionNotification(IntPtr p); [PreserveSig] int UnregisterAudioSessionNotification(IntPtr p);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr s); [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr s); [PreserveSig] int GetProcessId(out uint pid);
+    }
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume { [PreserveSig] int SetMasterVolume(float v, IntPtr c); [PreserveSig] int GetMasterVolume(out float v); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr c); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+
+    /// <summary>Varsayılan ses çıkışı değişti (ör. kulaklık bağlandı); yeni aygıtın adıyla.</summary>
+    public event Action<string>? DeviceChanged;
+    public bool Ready => _tick >= 0 || _timer.Interval.TotalSeconds > 1;
+
+    static string NameOf(IMMDevice d)
+    {
+        if (d.OpenPropertyStore(0, out var p) != 0 || p == default) return "";
+        var st = (Native.IPropertyStore)Marshal.GetObjectForIUnknown(p); Marshal.Release(p);
+        try
+        {
+            var k = new Native.PROPERTYKEY { Fmt = new("A45C254E-DF1C-4EFD-8020-67D146A850E0"), Pid = 14 }; if (st.GetValue(k, out var v) != 0) return "";
+            var s = v.Vt == 31 ? Marshal.PtrToStringUni(v.Ptr) ?? "" : ""; Native.PropVariantClear(ref v); return s;
+        }
+        finally { Marshal.ReleaseComObject(st); }
+    }
+    static T? OnDevice<T>(Func<IMMDevice, T?> f)
+    {
+        var en = (IMMDeviceEnumerator)new Enumerator(); IMMDevice? d = null;
+        try { return en.GetDefaultAudioEndpoint(0, 1, out d) == 0 && d != null ? f(d) : default; } finally { if (d != null) Marshal.ReleaseComObject(d); Marshal.ReleaseComObject(en); }
+    }
+
+    /// <summary>Bir uygulamanın ses düzeyini değiştirir; o uygulama ses çalmıyorsa null.</summary>
+    public double? NudgeApp(string exe, double delta)
+    {
+        try
+        {
+            return OnDevice<double?>(d =>
+            {
+                if (d.Activate(typeof(IAudioSessionManager2).GUID, 23, default, out var o) != 0 || o is not IAudioSessionManager2 m) return null; double? res = null;
+                try
+                {
+                    if (m.GetSessionEnumerator(out var e) != 0 || e == null) return null;
+                    try
+                    {
+                        e.GetCount(out var n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (e.GetSession(i, out var s) != 0 || s == null) continue;
+                            try
+                            {
+                                if (s is not IAudioSessionControl2 c || c.GetProcessId(out var pid) != 0 || pid == 0 || !string.Equals(Native.ProcessInfo(pid).Path, exe, StringComparison.OrdinalIgnoreCase) || s is not ISimpleAudioVolume v || v.GetMasterVolume(out var now) != 0) continue;
+                                res ??= Math.Clamp(Math.Round(now + delta, 2), 0, 1); v.SetMasterVolume((float)res.Value, default); if (delta > 0) v.SetMute(false, default);
+                            }
+                            finally { Marshal.ReleaseComObject(s); }
+                        }
+                    }
+                    finally { Marshal.ReleaseComObject(e); }
+                }
+                finally { Marshal.ReleaseComObject(m); }
+                return res;
+            });
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException) { Log.Write("uygulama sesi", e); return null; }
+    }
+
     readonly DispatcherTimer _timer;
     IAudioEndpointVolume? _out, _in; string _outId = "", _inId = ""; int _tick = -1; DateTime _own;
     public double Volume { get; private set; }
@@ -87,7 +156,7 @@ public sealed class AudioService
             if (_tick % 12 == 0)
             {
                 var (o, id) = Open(0, _outId);
-                if (id != _outId) { deviceChanged = true; _out = o; _outId = id; }
+                if (id != _outId) { deviceChanged = true; if (_outId.Length > 0 && id.Length > 0) { var name = OnDevice(NameOf); if (!string.IsNullOrEmpty(name)) DeviceChanged?.Invoke(name); } _out = o; _outId = id; }
                 var (mi, mid) = Open(1, _inId); if (mid != _inId) { _in = mi; _inId = mid; }
             }
             if (_out == null) { if (deviceChanged) Changed?.Invoke(false); return; }

@@ -50,7 +50,7 @@ public sealed class ShellMonitor
             {
                 var list = Scan();
                 var fg = GetForegroundWindow();
-                var (full, max) = Coverage(fg);
+                var (full, max) = Coverage(fg, list);
                 var sig = fg + "|" + max + "|" + string.Join(",", full) + "|" + string.Join(";", list.Select(w => w.Hwnd + w.Title + w.Monitor));
                 if (sig == _sig) return;
                 _sig = sig;
@@ -94,17 +94,27 @@ public sealed class ShellMonitor
         return res;
     }
 
-    static (HashSet<IntPtr>, IntPtr) Coverage(IntPtr fg)
+    /// <param name="list">Açık pencereler, üstten alta sırayla.</param>
+    static (HashSet<IntPtr>, IntPtr) Coverage(IntPtr fg, List<WindowInfo> list)
     {
-        var full = new HashSet<IntPtr>();
+        // Video bir ekranda oynarken öteki ekranda çalışılabilir: öndeki pencereye değil, her ekranın en üstteki penceresine bak.
+        var full = Logic.FullscreenMonitors(list.Where(w => !IsIconic(w.Hwnd) && (ExStyle(w.Hwnd) & WS_EX_TRANSPARENT) == 0)
+            .Select(w => new Logic.Cover(w.Monitor, Fills(w.Hwnd, w.Monitor), (ExStyle(w.Hwnd) & WS_EX_TOPMOST) != 0, w.Hwnd == fg)));
         if (fg == IntPtr.Zero || Class(fg) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow") return (full, default);
         GetWindowThreadProcessId(fg, out var pid);
         if (pid == Environment.ProcessId) return (full, default);
         var mon = MonitorFromWindow(fg, 2);
-        if (IsZoomed(fg) && (GetWindowLong(fg, -16).ToInt64() & 0xC00000) == 0xC00000) return (full, mon);
-        var m = MonitorInfo(mon).Monitor;
-        if (GetWindowRect(fg, out var r) && r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B) full.Add(mon);
+        // Başlıksız oyun pencereleri listede yer almaz.
+        if (Fills(fg, mon)) { full.Add(mon); return (full, default); }
         return (full, IsZoomed(fg) ? mon : default);
+    }
+
+    static bool Fills(IntPtr h, IntPtr mon)
+    {
+        var i = MonitorInfo(mon);
+        if (!GetWindowRect(h, out var r)) return false;
+        bool framed = IsZoomed(h) && (GetWindowLong(h, -16).ToInt64() & 0xC00000) == 0xC00000;
+        return Logic.Fills((r.L, r.T, r.R, r.B), (i.Monitor.L, i.Monitor.T, i.Monitor.R, i.Monitor.B), (i.Work.L, i.Work.T, i.Work.R, i.Work.B), framed);
     }
 }
 

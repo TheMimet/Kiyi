@@ -18,7 +18,7 @@ public sealed partial class IslandWindow
     UIElement BuildPage(string id) => id switch
     {
         "muzik" => Music(), "bildirim" => Notices(), "takvim" => CalendarPage(), "notlar" => Notes(),
-        "zamanlayici" => TimerPage(), "pano" => Clips(), "raf" => Shelf(), _ => Controls()
+        "zamanlayici" => TimerPage(), "pano" => Clips(), "raf" => Shelf(), "hava" => WeatherPage(), _ => Controls()
     };
 
     /// <summary>İçeriği yerinde yenilenen sayfa: veri değişince yalnızca bu kısım yeniden kurulur.</summary>
@@ -36,7 +36,7 @@ public sealed partial class IslandWindow
         void Build()
         {
             var m = _app.Media.State;
-            var now = m == null ? "yok" : $"{m.SourceId}|{m.Title}|{m.Artist}|{m.Playing}|{m.Art?.GetHashCode()}|{m.Duration}|{string.Join(",", _app.Media.Sources)}";
+            var now = m == null ? "yok" : $"{m.SourceId}|{m.Title}|{m.Artist}|{m.Playing}|{m.Art?.GetHashCode()}|{m.Duration}|{string.Join(",", _app.Media.Sources)}|{_app.Lyrics.Lines.Count}";
             if (now == sig) return; sig = now;
             if (m == null) { _tick = null; c.Content = Ui.Empty("music", "Şu an çalan bir şey yok", "Spotify, tarayıcı ya da başka bir oynatıcı başlatınca burada görünür."); return; }
 
@@ -56,11 +56,12 @@ public sealed partial class IslandWindow
                 }, "Soft"), VerticalAlignment = VerticalAlignment.Center });
             var info = Ui.Col(3, title, artist, new Border { Height = 5 }, seek, Ui.Cols("*,*", pos, len), ctl);
             info.VerticalAlignment = VerticalAlignment.Center; info.Margin = new Thickness(20, 0, 4, 0);
-            var top = Ui.Cols("auto,*", Ui.Image(m.Art, 158, 16, "music"), info);
-            c.Content = Ui.Rows("*,auto", top, vol);
+            bool words = _app.Lyrics.Lines.Count > 0; var line = Center(Ui.Text("", 14.5, "Text", FontWeights.SemiBold)); var next = Center(Ui.Text("", 12.5, "Dim"));
+            var top = Ui.Cols("auto,*", Ui.Image(m.Art, words ? 128 : 158, 16, "music"), info);
+            c.Content = words ? Ui.Rows("*,auto,auto", top, Ui.Col(1, line, next), vol) : Ui.Rows("*,auto", top, vol);
             _tick = () =>
             {
-                volTick();
+                volTick(); if (words) { line.Text = _app.Lyrics.Current() is { Length: > 0 } l ? l : "♪"; next.Text = _app.Lyrics.Next() ?? ""; }
                 if (_app.Media.State is not { } s || drag) return;
                 own = true; seek.Value = s.Now.TotalSeconds; own = false; pos.Text = Logic.Span(s.Now);
             };
@@ -256,9 +257,9 @@ public sealed partial class IslandWindow
     {
         var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Rows = 2 };
         var ticks = new List<Action>();
-        void Tile(string icon, string text, Func<bool>? on, Action act)
+        void Tile(string icon, string text, Func<bool>? on, Action act, Action? more = null)
         {
-            var b = Ui.Button(Ui.Col(6, Ui.Icon(icon, 18), Center(Ui.Text(text, 12, ""))), act, "Soft"); b.Margin = new Thickness(3); b.Padding = new Thickness(6, 8, 6, 8);
+            var b = Ui.Button(Ui.Col(6, Ui.Icon(icon, 18), Center(Ui.Text(text, 12, ""))), act, "Soft"); b.Margin = new Thickness(3); b.Padding = new Thickness(6, 6, 6, 6); if (more != null) { b.ToolTip = "Sağ tık: Windows ayarları"; b.MouseRightButtonUp += (_, e) => { e.Handled = true; more(); }; }
             ((TextBlock)((StackPanel)b.Content).Children[1]).SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { Source = b });
             bool? was = null;
             void T() { var v = on?.Invoke() ?? false; if (v == was) return; was = v; b.SetResourceReference(BackgroundProperty, v ? "AccentBrush" : "FaintBrush"); b.SetResourceReference(ForegroundProperty, v ? "OnAccentBrush" : "TextBrush"); }
@@ -267,8 +268,14 @@ public sealed partial class IslandWindow
         void Go(string uri) { _app.Report(WindowsActions.Open(uri)); Close_(); }
         var n = SettingsStore.Current.Notifications;
         bool dark = WindowsActions.DarkMode;
+        var radio = _app.Radios; radio.Refresh(); _app.Brightness.Refresh();
+        // Verici varsa tek dokunuşla açılıp kapanır, yoksa Windows ayarları açılır.
+        void Flip(Windows.Devices.Radios.RadioKind k, string uri) { if (radio.Has(k)) Do(k); else Go(uri); }
+        async void Do(Windows.Devices.Radios.RadioKind k) { var bad = await radio.Toggle(k); if (bad != null) { Close_(); _app.Report(bad); } }
+        const Windows.Devices.Radios.RadioKind Wi = Windows.Devices.Radios.RadioKind.WiFi, Bt = Windows.Devices.Radios.RadioKind.Bluetooth;
+        if (radio.Has(Wi)) Tile("wifi", "Wi-Fi", () => radio.On(Wi), () => Flip(Wi, ""), () => Go("ms-settings:network-wifi")); else
         Tile(_app.Status.Net == NetKind.Yok ? "wifi-off" : _app.Status.Net == NetKind.Kablolu ? "ethernet-port" : "wifi", "Ağ", () => _app.Status.Net != NetKind.Yok, () => Go("ms-settings:network-status"));
-        Tile("bluetooth", "Bluetooth", null, () => Go("ms-settings:bluetooth"));
+        Tile("bluetooth", "Bluetooth", () => radio.On(Bt), () => Flip(Bt, "ms-settings:bluetooth"), () => Go("ms-settings:bluetooth"));
         Tile("moon", "Koyu mod", () => dark, () => { WindowsActions.ToggleDarkMode(); dark = !dark; _tick?.Invoke(); });
         Tile("bell-off", "Sessiz mod", () => n.Quiet, () => { n.Quiet = !n.Quiet; SettingsStore.Save(); _tick?.Invoke(); });
         Tile("mic", "Mikrofonu kapat", () => _app.Audio.MicMuted, _app.Audio.ToggleMic);
@@ -278,10 +285,36 @@ public sealed partial class IslandWindow
 
         var vol = VolumeRow(out var vt); ticks.Add(vt);
         var cpu = Meter("cpu", "İşlemci", () => _app.Status.Cpu, ticks); var ram = Meter("memory-stick", "Bellek", () => _app.Status.Ram, ticks);
-        var bottom = Ui.Cols("1.5*,*,*", vol, cpu, ram); bottom.Margin = new Thickness(0, 10, 0, 0);
+        var light = BrightnessRow(ticks); var levels = Ui.Cols("*,*", vol, light); ticks.Add(() => { var on = _app.Brightness.Available; light.Visibility = on ? Visibility.Visible : Visibility.Collapsed; Grid.SetColumnSpan(vol, on ? 1 : 2); });
+        var meters = Ui.Row(18, cpu, ram); meters.HorizontalAlignment = HorizontalAlignment.Right; var bottom = Ui.Col(2, levels, meters); bottom.Margin = new Thickness(0, 6, 0, 0); foreach (var t in ticks) t();
         _tick = () => { foreach (var t in ticks) t(); };
         return Ui.Rows("*,auto", g, bottom);
     }
+
+    FrameworkElement BrightnessRow(List<Action> ticks)
+    {
+        var br = _app.Brightness; bool own = false; var s = new Slider { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 0) }; var t = Ui.Text("", 12, "Dim"); System.Windows.Automation.AutomationProperties.SetName(s, "Parlaklık");
+        s.ValueChanged += (_, _) => { if (!own) br.Set(s.Value); }; ticks.Add(() => { own = true; if (!s.IsMouseCaptureWithin) s.Value = br.Value; own = false; t.Text = $"%{br.Value * 100:0}"; });
+        var g = Ui.Cols("auto,*,40", Ui.Icon("sun-medium", 17), s, t); g.Margin = new Thickness(14, 0, 0, 0); return g;
+    }
+
+    UIElement WeatherPage() => Live(() =>
+    {
+        var o = SettingsStore.Current.Weather; var svc = _app.Weather;
+        if (o.City.Length == 0 && !_app.Demo) { var e = Ui.Empty("map-pin", "Şehir seçilmedi", "Hava durumunu görmek için ayarlardan şehrini seç."); var b = Ui.Button("Şehir seç", () => { Close_(); _app.ShowSettings("icerik"); }, "Primary"); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 12, 0, 0); var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; p.Children.Add(e); p.Children.Add(b); return p; }
+        if (svc.Now is not { } n) return svc.Problem != null ? Ui.Empty("wifi-off", svc.Problem, "Birkaç dakika içinde yeniden denenecek.") : Ui.Empty("cloud", "Yükleniyor");
+        var (text, icon) = WeatherFeeds.Describe(n.Code, n.Day); var big = Ui.Text(WeatherFeeds.Deg(n.Temp), 44, "Text", FontWeights.SemiBold); big.Margin = new Thickness(14, 0, 0, 0);
+        var info = Ui.Col(1, Ui.Text(o.City, 15, "Text", FontWeights.SemiBold), Ui.Text($"{text}, hissedilen {WeatherFeeds.Deg(n.Feels)}", 12.5, "Dim"), Ui.Text($"Rüzgâr {n.Wind:0} km/sa, nem %{n.Humidity}", 12.5, "Dim")); info.VerticalAlignment = VerticalAlignment.Center; info.Margin = new Thickness(18, 0, 0, 0);
+        var head = Ui.Cols("auto,auto,*", Ui.Icon(icon, 44, "Accent"), big, info);
+        var hours = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 10, 0, 8) };
+        foreach (var h in n.Hours.Where((_, i) => i % 2 == 0).Take(9)) { var i = Ui.Icon(WeatherFeeds.Describe(h.Code, h.Day).Icon, 17); hours.Children.Add(Ui.Col(3, Center(Ui.Text(h.Time.ToString("HH"), 11.5, "Dim")), i, Center(Ui.Text(WeatherFeeds.Deg(h.Temp), 12.5)))); }
+        var days = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+        foreach (var d in n.Days.Take(6))
+        {
+            var c = Ui.Card(Ui.Col(3, Center(Ui.Text(d.Date == DateTime.Today ? "Bugün" : d.Date.ToString("ddd", Tr), 12, "Dim")), Ui.Icon(WeatherFeeds.Describe(d.Code, true).Icon, 19, "Accent"), Center(Ui.Text($"{WeatherFeeds.Deg(d.Max)} {WeatherFeeds.Deg(d.Min)}", 12.5, "Text", FontWeights.SemiBold)), Center(Ui.Text(d.Rain > 0 ? $"%{d.Rain} yağış" : "Yağış yok", 11, "Dim"))), 7); c.Margin = new Thickness(2, 0, 2, 0); days.Children.Add(c);
+        }
+        return Ui.Rows("auto,*,auto", head, hours, days);
+    });
 
     static FrameworkElement Meter(string icon, string tip, Func<double> v, List<Action> ticks)
     {

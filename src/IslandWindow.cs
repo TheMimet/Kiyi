@@ -26,6 +26,7 @@ public sealed partial class IslandWindow : OverlayWindow
 
     static IslandOptions O => SettingsStore.Current.Island;
     static double S => SettingsStore.Current.Look.Scale;
+    static WeatherOptions W => SettingsStore.Current.Weather;
 
     public IslandWindow(App app)
     {
@@ -59,6 +60,9 @@ public sealed partial class IslandWindow : OverlayWindow
         app.Media.Changed += () => { UpdateIdle(); if (_page == "muzik") _refresh?.Invoke(); };
         app.Notices.Changed += () => { UpdateIdle(); if (_page == "bildirim") _refresh?.Invoke(); };
         app.Notices.Arrived += ShowNotice;
+        app.Weather.Changed += () => { UpdateIdle(); if (_page == "hava") _refresh?.Invoke(); };
+        app.Lyrics.Changed += () => { if (_page == "muzik") _refresh?.Invoke(); };
+        app.Radios.Changed += () => { if (_page == "kontrol") _tick?.Invoke(); };
         app.Data.Changed += () => { if (_page is "notlar" or "pano" or "raf") _refresh?.Invoke(); };
         app.Timer.Changed += () => { UpdateIdle(); if (_page == "zamanlayici") _refresh?.Invoke(); };
         app.Timer.Finished += l => { System.Media.SystemSounds.Exclamation.Play(); ShowBanner("timer", l.Length > 0 ? l : "Zamanlayıcı", "Süre doldu", null, 8); };
@@ -216,7 +220,7 @@ public sealed partial class IslandWindow : OverlayWindow
     void UpdateIdle()
     {
         var m = O.ShowMedia && _app.Media.State is { Playing: true } s ? s : null;
-        var sig = $"{m?.Title}|{m?.Art?.GetHashCode()}|{_app.Notices.Unread}|{_app.Timer.Active}|{_app.Timer.Paused}|{O.Idle}|{DateTime.Today}";
+        var sig = $"{m?.Title}|{m?.Art?.GetHashCode()}|{_app.Notices.Unread}|{_app.Timer.Active}|{_app.Timer.Paused}|{O.Idle}|{DateTime.Today}|{(W.InIsland ? _app.Weather.Now?.Temp : null):0}|{_app.Weather.Now?.Code}";
         if (sig == _idleSig) return;
         bool wasBusy = _bars.Length > 0 || _idleSig.Contains("|True|"); _idleSig = sig;
         _idle.Children.Clear(); _bars = Array.Empty<Border>();
@@ -249,6 +253,7 @@ public sealed partial class IslandWindow : OverlayWindow
             var row = Ui.Row(10);
             if (O.Idle == IdleContent.SaatVeTarih && !_app.Timer.Active) row.Children.Add(Ui.Text(DateTime.Now.ToString("d MMM ddd", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")), 12.5, "Dim"));
             right.Margin = new Thickness(row.Children.Count > 0 ? 9 : 0, 0, 0, 0); row.Children.Add(right);
+            if (W.InIsland && !_app.Timer.Active && _app.Weather.Now is { } now) { var ic = Ui.Icon(WeatherFeeds.Describe(now.Code, now.Day).Icon, 14, "Accent"); ic.Margin = new Thickness(10, 0, 4, 0); row.Children.Add(ic); row.Children.Add(Ui.Text(WeatherFeeds.Deg(now.Temp), 12.5, "Dim")); }
             row.HorizontalAlignment = HorizontalAlignment.Center; row.VerticalAlignment = VerticalAlignment.Center;
             _idle.Children.Add(row);
         }
@@ -280,15 +285,20 @@ public sealed partial class IslandWindow : OverlayWindow
 
     void ShowVolume()
     {
-        if (_hiddenByFullscreen) return;
+        var a = _app.Audio; ShowLevel(VolumeIcon(a), a.Muted ? 0 : a.Volume, null, a.Muted ? "Sessiz" : null);
+    }
+    /// <summary>Kısa süreli düzey göstergesi: genel ses ya da tek uygulamanın sesi.</summary>
+    public void ShowLevel(string icon, double value, string? name, string? text = null)
+    {
+        if (_hiddenByFullscreen || _mode == Mode.Open || !O.Enabled) return;
         _bannerNotice = null;
-        var a = _app.Audio;
-        var bar = new Slider { Minimum = 0, Maximum = 1, Value = a.Muted ? 0 : a.Volume, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false };
-        var g = Ui.Cols("auto,*,44", Ui.Icon(VolumeIcon(a), 20), bar, Ui.Text(a.Muted ? "Sessiz" : $"%{a.Volume * 100:0}", 13, "Text", FontWeights.SemiBold));
+        var bar = new Slider { Minimum = 0, Maximum = 1, Value = value, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false };
+        var g = Ui.Cols("auto,*,44", Ui.Icon(icon, 20), name == null ? bar : Ui.Col(0, LevelName(name), bar), Ui.Text(text ?? $"%{value * 100:0}", 13, "Text", FontWeights.SemiBold));
         g.Margin = new Thickness(20, 0, 14, 0);
         _banner.Children.Clear(); _banner.Children.Add(g);
         SetMode(Mode.Banner); _bannerEnd.Stop(); _bannerEnd.Interval = TimeSpan.FromSeconds(1.6); _bannerEnd.Start();
     }
+    static TextBlock LevelName(string s) { var t = Ui.Text(s, 12, "Dim"); t.Margin = new Thickness(12, 0, 12, 0); return t; }
     public static string VolumeIcon(AudioService a) => a.Muted || a.Volume < .005 ? "volume-x" : a.Volume < .5 ? "volume-1" : "volume-2";
 
     // ---- Açık panel ----

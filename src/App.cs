@@ -56,6 +56,12 @@ public sealed class App : Application
     public UserData Data { get; private set; } = null!;
     public TimerService Timer { get; private set; } = null!;
     public WallpaperService Wallpapers { get; private set; } = null!;
+    public WeatherService Weather { get; private set; } = null!;
+    public LyricsService Lyrics { get; private set; } = null!;
+    public RadioService Radios { get; private set; } = null!;
+    public BrightnessService Brightness { get; private set; } = null!;
+    public WinKeyHook WinKey { get; private set; } = null!;
+    EventService? _events;
     public string LastPage { get; set; } = "takvim";
     public IslandWindow Island { get; private set; } = null!;
     public StartWindow StartPanel { get; private set; } = null!;
@@ -79,6 +85,8 @@ public sealed class App : Application
         Theme.Apply();
 
         Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData(); Wallpapers = new WallpaperService(Dispatcher);
+        Weather = new WeatherService(Dispatcher); Lyrics = new LyricsService(this); Radios = new RadioService(Dispatcher); Brightness = new BrightnessService(Dispatcher);
+        WinKey = new WinKeyHook(Dispatcher); WinKey.Start += () => StartPanel.Toggle(FirstDock); WinKey.Number += n => FirstDock?.Activate(n); Wallpapers.Changed += WallColours;
         Notices = new NotificationService(Dispatcher) { NameOf = Catalog.NameOf };
         if (!Demo) Data.Load();
         Island = new IslandWindow(this); StartPanel = new StartWindow(this); _toast = new ToastMover();
@@ -90,7 +98,7 @@ public sealed class App : Application
         _guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; _guard.Tick += (_, _) => TaskbarController.Reassert(); _guard.Start();
 
         if (Demo) DemoData.Fill(this);
-        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); Wallpapers.Start(); }
+        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); Wallpapers.Start(); Weather.Start(); _events = new EventService(this); _events.Start(); }
         ApplySettings();
         if (!Demo) Settle(TimeSpan.FromSeconds(6)); // açılıştaki geçici belleği geri ver
         if (!Demo && Program.DiagFolder == null && !SettingsStore.Current.FirstRunDone)
@@ -121,7 +129,29 @@ public sealed class App : Application
         Theme.Apply(); var s = SettingsStore.Current;
         ApplyDocks();
         if (s.Island.Enabled) { Island.Show(); Island.ApplySettings(); } else Island.Hide();
-        if (!Demo) { _toast!.Apply(); Hotkeys(); }
+        if (!Demo) { _toast!.Apply(); Hotkeys(); WinKey.Apply(s.Hotkeys.WinKey, s.Hotkeys.WinNumbers && s.Dock.Enabled); Weather.Refresh(); WallColours(); }
+        Lyrics.Check();
+    }
+
+    string _wall = ""; bool _wallBusy;
+    /// <summary>Masaüstü resmi değiştiyse temayı ondan yeniden çıkarır.</summary>
+    async void WallColours()
+    {
+        if (!SettingsStore.Current.Look.FromWallpaper || _wallBusy || Demo || Wallpapers.Busy) return; _wallBusy = true;
+        try
+        {
+            var was = _wall;
+            var r = await System.Threading.Tasks.Task.Run(() =>
+            {
+                var scr = Desktop.Screens().OrderBy(x => Math.Abs(x.Rect.L) + Math.Abs(x.Rect.T)).FirstOrDefault(); var f = scr == null ? "" : Desktop.Get(scr.Id); if (!File.Exists(f)) return (Key: "", Pal: ((string, string, string)?)null);
+                var key = f + File.GetLastWriteTimeUtc(f).Ticks; if (key == was) return (key, null);
+                var b = new System.Windows.Media.Imaging.BitmapImage(); using (var s = File.OpenRead(f)) { b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.DecodePixelWidth = 64; b.StreamSource = s; b.EndInit(); }
+                var c = new System.Windows.Media.Imaging.FormatConvertedBitmap(b, System.Windows.Media.PixelFormats.Bgra32, null, 0); var px = new byte[c.PixelWidth * c.PixelHeight * 4]; c.CopyPixels(px, c.PixelWidth * 4, 0); return (key, Palette.From(px));
+            });
+            if (r.Pal is { } p) { _wall = r.Key; Theme.FromWallpaper = p; Theme.Apply(); }
+        }
+        catch (Exception e) when (e is IOException or System.Runtime.InteropServices.COMException or NotSupportedException or UnauthorizedAccessException or ArgumentException or FileFormatException) { Log.Write("duvar kağıdı renkleri", e); }
+        finally { _wallBusy = false; }
     }
 
     void ApplyDocks()
@@ -151,6 +181,7 @@ public sealed class App : Application
     void OnDisplay(object? s, EventArgs e) => Dispatcher.BeginInvoke(() => { CloseDocks(); ApplySettings(); });
     void OnPreference(object? s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
+        if (e.Category is Microsoft.Win32.UserPreferenceCategory.Desktop or Microsoft.Win32.UserPreferenceCategory.General) Dispatcher.BeginInvoke(WallColours);
         if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) Dispatcher.BeginInvoke(() => { if (SettingsStore.Current.Look.UseWindowsAccent) Theme.Apply(); });
     }
 
@@ -274,7 +305,7 @@ public sealed class App : Application
     void Cleanup()
     {
         if (_quitting) return; _quitting = true;
-        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
+        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Weather.Stop(); _events?.Stop(); WinKey.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_msg != null && !Demo) { Native.DeregisterShellHookWindow(_msg.Handle); Native.RemoveClipboardFormatListener(_msg.Handle); }
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreference;

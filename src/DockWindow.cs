@@ -18,7 +18,7 @@ public sealed class DockWindow : OverlayWindow
     sealed class Item
     {
         public required string Key; public PinnedApp? Pin; public List<WindowInfo> Windows = new();
-        public required Grid Root; public required Image Img; public required ScaleTransform Zoom; public required StackPanel Dots; public required Border Glow; public TextBlock? Label;
+        public required Grid Root; public required Image Img; public required ScaleTransform Zoom; public required StackPanel Dots; public required Border Glow; public TextBlock? Label; public required Border Badge; public string Seen = "";
         public string Name = ""; public Point? Down;
     }
 
@@ -26,7 +26,7 @@ public sealed class DockWindow : OverlayWindow
     readonly Grid _root = new(); readonly Border _bg = new(); readonly StackPanel _apps = new(), _status = new();
     readonly TranslateTransform _slide = new();
     readonly Dictionary<string, Item> _items = new();
-    readonly Popup _popup = new() { AllowsTransparency = true, StaysOpen = true, PopupAnimation = PopupAnimation.Fade };
+    readonly Popup _popup = new() { AllowsTransparency = false, StaysOpen = true, PopupAnimation = PopupAnimation.None };
     readonly DispatcherTimer _popOpen = new() { Interval = TimeSpan.FromMilliseconds(380) }, _popClose = new() { Interval = TimeSpan.FromMilliseconds(120) }, _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly List<Action> _statusTicks = new();
     Item? _popItem; int _popOut, _outside; bool _appbar, _slid, _full; double _icon; string _barRect = ""; FrameworkElement? _startBtn;
@@ -52,9 +52,10 @@ public sealed class DockWindow : OverlayWindow
         _popOpen.Tick += (_, _) => { _popOpen.Stop(); if (_popItem is { } i && i.Root.IsMouseOver) OpenPopup(i); };
         _popClose.Tick += (_, _) => { bool over = _popup.Child is { IsMouseOver: true } || _popItem?.Root.IsMouseOver == true; _popOut = over ? 0 : _popOut + 1; if (_popOut >= 3) ClosePopup(); };
         _tick.Tick += (_, _) => { foreach (var t in _statusTicks) t(); AutoHideTick(); };
-        app.Shell.Changed += Sync; app.Notices.Changed += StatusTick; app.Audio.Changed += OnAudio; app.Catalog.Changed += Sync;
-        Closed += (_, _) => { app.Shell.Changed -= Sync; app.Notices.Changed -= StatusTick; app.Audio.Changed -= OnAudio; app.Catalog.Changed -= Sync; _tick.Stop(); ClosePopup(); RemoveAppBar(); };
+        app.Shell.Changed += Sync; app.Notices.Changed += OnNotices; app.Audio.Changed += OnAudio; app.Catalog.Changed += Sync;
+        Closed += (_, _) => { app.Shell.Changed -= Sync; app.Notices.Changed -= OnNotices; app.Audio.Changed -= OnAudio; app.Catalog.Changed -= Sync; _tick.Stop(); ClosePopup(); RemoveAppBar(); };
     }
+    void OnNotices() { StatusTick(); foreach (var i in _items.Values) PaintBadge(i); }
     void OnAudio(bool _) => StatusTick();
     void StatusTick() { foreach (var t in _statusTicks) t(); }
 
@@ -221,8 +222,16 @@ public sealed class DockWindow : OverlayWindow
             default: body.Margin = new Thickness(0, 5, p + e / 2, 5); body.HorizontalAlignment = HorizontalAlignment.Right; dots.VerticalAlignment = VerticalAlignment.Center; dots.HorizontalAlignment = HorizontalAlignment.Right; dots.Margin = new Thickness(0, 0, 2.5, 0); break;
         }
         if (Vertical) { glow.Width = Thickness_ - 8; glow.HorizontalAlignment = EdgeH(); glow.Margin = new Thickness(4, 1, 4, 1); } else { glow.Height = Thickness_ - 8; glow.VerticalAlignment = EdgeV(); glow.Margin = new Thickness(1, 4, 1, 4); }
-        root.Children.Add(glow); root.Children.Add(body); root.Children.Add(dots);
-        it = _items[key] = new Item { Key = key, Root = root, Img = img, Zoom = zoom, Dots = dots, Glow = glow, Label = label, Name = name };
+        var badge = new Border { CornerRadius = new CornerRadius(8), MinWidth = 16, Height = 16, Padding = new Thickness(4, 0, 4, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false }; badge.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+        switch (O.Edge)
+        {
+            case DockEdge.Alt: AlignEdge(badge, HorizontalAlignment.Right, VerticalAlignment.Bottom); badge.Margin = new Thickness(0, 0, 0, p + _icon - 9); break;
+            case DockEdge.Ust: AlignEdge(badge, HorizontalAlignment.Right, VerticalAlignment.Top); badge.Margin = new Thickness(0, p - 3, 0, 0); break;
+            case DockEdge.Sol: AlignEdge(badge, HorizontalAlignment.Left, VerticalAlignment.Top); badge.Margin = new Thickness(p + _icon - 9, 0, 0, 0); break;
+            default: AlignEdge(badge, HorizontalAlignment.Right, VerticalAlignment.Top); badge.Margin = new Thickness(0, 0, p - 3, 0); break;
+        }
+        root.Children.Add(glow); root.Children.Add(body); root.Children.Add(dots); root.Children.Add(badge);
+        it = _items[key] = new Item { Key = key, Root = root, Img = img, Zoom = zoom, Dots = dots, Glow = glow, Badge = badge, Label = label, Name = name };
         var item = it;
         img.Source = null; IconService.Get(path, id, hwnd, s => { if (s != null) img.Source = s; else ReplaceWithLetter(item); });
         root.MouseEnter += (_, _) => { if (_popup.IsOpen) { _popItem = item; OpenPopup(item); } else { _popItem = item; _popOpen.Stop(); _popOpen.Start(); } };
@@ -230,6 +239,11 @@ public sealed class DockWindow : OverlayWindow
         root.MouseLeftButtonDown += (_, ev) => item.Down = ev.GetPosition(root);
         root.MouseLeftButtonUp += (_, ev) => { if (item.Down == null) return; item.Down = null; ev.Handled = true; Click(item); };
         root.MouseDown += (_, ev) => { if (ev.ChangedButton == MouseButton.Middle) { ev.Handled = true; LaunchNew(item); } };
+        root.MouseWheel += (_, ev) =>
+        {
+            // O uygulama ses çalıyorsa yalnızca onun sesi değişir.
+            if (item.Windows.FirstOrDefault()?.Exe is not { } exe) return; ev.Handled = true; if (_app.Audio.NudgeApp(exe, Math.Sign(ev.Delta) * .05) is { } v) _app.Island.ShowLevel(v < .005 ? "volume-x" : v < .5 ? "volume-1" : "volume-2", v, item.Name);
+        };
         root.MouseRightButtonUp += (_, ev) => { ev.Handled = true; ClosePopup(); ShowMenu(ItemMenu(item)); };
         root.MouseMove += (_, ev) =>
         {
@@ -274,9 +288,25 @@ public sealed class DockWindow : OverlayWindow
             double len = active && n == 1 ? 14 : 4; d.Width = Vertical ? 3 : len; d.Height = Vertical ? len : 3;
             d.SetResourceReference(Border.BackgroundProperty, active || call ? "AccentBrush" : "DimBrush");
         }
+        if (active) _app.Notices.MarkRead(id => Same(it, id)); PaintBadge(it);
         System.Windows.Automation.AutomationProperties.SetName(it.Root, it.Name);
         it.Root.ToolTip = it.Windows.Count == 0 ? it.Name : null;
         if (it.Label != null) it.Label.Text = it.Windows.Count == 1 ? it.Windows[0].Title : it.Name;
+    }
+
+    static bool Same(Item it, string id) => id.Length > 0 && (string.Equals(it.Pin?.AppId, id, StringComparison.OrdinalIgnoreCase) || it.Windows.Any(w => string.Equals(w.AppId, id, StringComparison.OrdinalIgnoreCase)));
+    void PaintBadge(Item it)
+    {
+        int n = O.ShowBadges ? _app.Notices.UnreadOf(id => Same(it, id)) : 0; it.Badge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed; if (n == 0) return;
+        var t = Ui.Text(n > 9 ? "9+" : n.ToString(), 10.5, "OnAccent", FontWeights.SemiBold); t.HorizontalAlignment = HorizontalAlignment.Center; it.Badge.Child = t;
+    }
+    /// <summary>Win+1…9: soldan n. uygulama.</summary>
+    public void Activate(int n)
+    {
+        var it = _apps.Children.OfType<Grid>().Select(g => _items.Values.FirstOrDefault(i => i.Root == g)).Where(i => i != null).ElementAtOrDefault(n); if (it == null) return;
+        if (it.Windows.Count < 2) { Click(it); return; }
+        // Birden çok penceresi varsa her basışta sıradakine geç.
+        int at = it.Windows.FindIndex(w => w.Hwnd == _app.Shell.Foreground); Native.Activate(it.Windows[(at + 1) % it.Windows.Count].Hwnd); _app.Shell.Refresh();
     }
 
     PinnedApp AppOf(Item it) => it.Pin ?? new PinnedApp
@@ -321,15 +351,24 @@ public sealed class DockWindow : OverlayWindow
     void OpenPopup(Item it)
     {
         if (it.Windows.Count == 0) { ClosePopup(); return; }
-        _popItem = it; _popOut = 0;
-        var p = Ui.Col(0);
+        var sig = it.Key + string.Join("|", it.Windows.Select(w => w.Hwnd + w.Title)) + _app.Shell.Foreground; if (_popup.IsOpen && _popSig == sig) { _popOut = 0; return; }
+        _popItem = it; _popOut = 0; _popSig = sig;
+        var m = Native.MonitorInfo(_mon).Monitor; bool live = O.Previews && it.Windows.Count <= (int)((Vertical ? m.H / 180.0 : m.W / 250.0) / (Native.Scale(_mon) * S));
+        var p = live && !Vertical ? Ui.Row(0) : Ui.Col(0);
         foreach (var w in it.Windows)
         {
+            if (live)
+            {
+                var img = new Image { Width = 44, Height = 44, Source = it.Img.Source, Opacity = .55 }; var area = new Grid { Width = 214, Height = 124, Background = Brushes.Transparent }; area.Children.Add(img); area.Children.Add(new LiveThumb(w.Hwnd));
+                var cap = Ui.Text(w.Title, 12.5, "Text", w.Hwnd == _app.Shell.Foreground ? FontWeights.SemiBold : null); cap.Margin = new Thickness(4, 0, 4, 0);
+                var top = Ui.Cols("*,auto", cap, Ui.IconButton("x", "Pencereyi kapat", () => { Native.Close(w.Hwnd); _app.Shell.Refresh(); }, 12, 6)); top.Width = 214;
+                var card = Ui.Button(Ui.Col(4, top, area), () => { ClosePopup(); Native.Activate(w.Hwnd); }, null, null); card.Padding = new Thickness(7, 3, 7, 7); System.Windows.Automation.AutomationProperties.SetName(card, w.Title); p.Children.Add(card); continue;
+            }
             var t = Ui.Text(w.Title, 13, "Text", w.Hwnd == _app.Shell.Foreground ? FontWeights.SemiBold : null); t.MaxWidth = 260;
             var b = Ui.Button(t, () => { ClosePopup(); Native.Activate(w.Hwnd); }); b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(11, 8, 11, 8);
             p.Children.Add(Ui.Cols("*,auto", b, Ui.IconButton("x", "Pencereyi kapat", () => { Native.Close(w.Hwnd); _app.Shell.Refresh(); }, 13, 8)));
         }
-        var box = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(5), Child = p, Margin = new Thickness(6), BorderThickness = new Thickness(1), MinWidth = 150, LayoutTransform = new ScaleTransform(S, S) };
+        var box = new Border { Padding = new Thickness(5), Child = p, BorderThickness = new Thickness(1), MinWidth = 150, LayoutTransform = new ScaleTransform(S, S) };
         box.SetResourceReference(Border.BackgroundProperty, "SolidBrush"); box.SetResourceReference(Border.BorderBrushProperty, "TrackBrush");
         box.SetResourceReference(System.Windows.Documents.TextElement.FontFamilyProperty, "AppFont"); box.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextBrush");
         bool same = _popup.IsOpen && _popup.PlacementTarget == it.Root;
@@ -338,12 +377,21 @@ public sealed class DockWindow : OverlayWindow
         _popup.Placement = PlacementMode.Custom;
         _popup.CustomPopupPlacementCallback = (ps, ts, _) => new[] { new CustomPopupPlacement(O.Edge switch
         {
-            DockEdge.Alt => new Point((ts.Width - ps.Width) / 2, -ps.Height), DockEdge.Ust => new Point((ts.Width - ps.Width) / 2, ts.Height),
-            DockEdge.Sol => new Point(ts.Width, (ts.Height - ps.Height) / 2), _ => new Point(-ps.Width, (ts.Height - ps.Height) / 2)
+            DockEdge.Alt => new Point((ts.Width - ps.Width) / 2, -ps.Height - 6), DockEdge.Ust => new Point((ts.Width - ps.Width) / 2, ts.Height + 6),
+            DockEdge.Sol => new Point(ts.Width + 6, (ts.Height - ps.Height) / 2), _ => new Point(-ps.Width - 6, (ts.Height - ps.Height) / 2)
         }, PopupPrimaryAxis.None) };
         _popup.IsOpen = true; _popClose.Start();
+        if (PresentationSource.FromVisual(box) is System.Windows.Interop.HwndSource hs) { int round = 2; Native.DwmSetWindowAttribute(hs.Handle, 33, ref round, 4); } // Windows 11 köşeleri yuvarlar
     }
-    void ClosePopup() { _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; }
+    string _popSig = "";
+    public bool PopupOpen => _popup.IsOpen;
+    /// <summary>Tanılama: ilk açık uygulamanın önizlemesini açar, çalışan canlı görüntü sayısını döndürür.</summary>
+    public async System.Threading.Tasks.Task<(int Live, int Windows)> TryPreview()
+    {
+        var it = _items.Values.FirstOrDefault(i => i.Windows.Count > 0); if (it == null) return (0, 0); _popClose.Stop(); OpenPopup(it); _popClose.Stop(); await System.Threading.Tasks.Task.Delay(500);
+        int n = 0; void Walk(DependencyObject d) { if (d is LiveThumb { Working: true }) n++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) Walk(VisualTreeHelper.GetChild(d, i)); } if (_popup.Child != null) Walk(_popup.Child); int w = it.Windows.Count; ClosePopup(); return (n, w);
+    }
+    void ClosePopup() { _popSig = ""; _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; }
 
     // ---- Menüler ----
     void ShowMenu(ContextMenu m)

@@ -64,6 +64,33 @@ Directory.Delete(SettingsStore.Folder, true);
     var bozuk = SettingsStore.Parse("""{"Wallpaper":{"Minutes":0,"Categories":["doga","yok","doga"],"Folder":null}}""").Wallpaper; Eq(bozuk.Minutes, 5, "süre alt sınırı"); Eq(bozuk.Categories.Count, 1, "bilinmeyen kategori atılır"); Eq(bozuk.Folder, "", "boş klasör");
 }
 
+// Hava durumu, şarkı sözü, renk çıkarma
+{
+    Eq(WeatherFeeds.ParseCities("""{"generationtime_ms":0.5}""").Count, 0, "şehir yoksa boş"); var c = WeatherFeeds.ParseCities("""{"results":[{"name":"Kadıköy","latitude":40.99,"longitude":29.03,"country":"Türkiye","admin1":"İstanbul"}]}"""); Eq(c[0].Region, "İstanbul, Türkiye", "şehir bölgesi");
+    var w = WeatherFeeds.Parse("""{"current":{"time":"2026-12-27T09:15","temperature_2m":-0.3,"apparent_temperature":-4.1,"weather_code":71,"is_day":1,"wind_speed_10m":12.2,"relative_humidity_2m":80},"hourly":{"time":["2026-12-27T09:00","2026-12-27T10:00","2026-12-27T11:00"],"temperature_2m":[0,1,2],"weather_code":[71,3,0],"is_day":[1,1,1]},"daily":{"time":["2026-12-27","2026-12-28"],"weather_code":[71,0],"temperature_2m_max":[2,5],"temperature_2m_min":[-3,-1],"precipitation_probability_max":[90,null]}}""");
+    Eq(w.Hours.Count, 2, "geçmiş saat atlanır"); Eq(WeatherFeeds.Deg(w.Temp), "0°", "eksi sıfır yazılmaz"); Eq(w.Days[1].Rain, 0, "boş yağış olasılığı"); Eq(WeatherFeeds.Describe(w.Code, true).Text, "Karlı", "hava kodu"); Eq(WeatherFeeds.Url(41.0123456, 29).Contains("latitude=41.0123&longitude=29&"), true, "koordinat noktalı yazılır");
+    var l = LyricsFeeds.ParseLrc("[ar:X]\n[00:12.50]Bir\n[00:15.00][01:15.00]Nakarat\n[00:20.00]\n"); Eq(l.Count, 4, "söz satırları"); Eq(l[0].At.TotalSeconds, 12.5, "söz zamanı"); Eq(LyricsFeeds.IndexAt(l, TimeSpan.FromSeconds(1)), -1, "söz başlamadı"); Eq(l[LyricsFeeds.IndexAt(l, TimeSpan.FromSeconds(80))].Text, "Nakarat", "tekrarlanan söz");
+    Eq(LyricsFeeds.Clean("Sanatçı - Şarkı (Official Video)", "SanatçıVEVO"), ("Şarkı", "Sanatçı"), "video başlığı ayıklanır"); Eq(LyricsFeeds.Clean("Gel - Git", "Başkası"), ("Gel - Git", "Başkası"), "şarkı adındaki çizgi korunur"); Eq(LyricsFeeds.Clean("Şarkı", "Biri - Topic").Artist, "Biri", "Topic eki");
+    var js = """[{"duration":300,"syncedLyrics":"[00:01.00]uzun"},{"duration":201,"syncedLyrics":"[00:01.00]doğru"},{"duration":200,"syncedLyrics":null}]"""; Eq(LyricsFeeds.ParseSearch(js, TimeSpan.FromSeconds(200))[0].Text, "doğru", "süresi yakın söz"); Eq(LyricsFeeds.ParseSearch(js, TimeSpan.FromSeconds(100)).Count, 0, "süre tutmuyorsa söz yok");
+    var mavi = new byte[4000]; for (int i = 0; i < 4000; i += 4) { mavi[i] = 200; mavi[i + 1] = 90; mavi[i + 2] = 20; mavi[i + 3] = 255; } var p = Palette.From(mavi); int R(string h, int i) => Convert.ToInt32(h.Substring(i, 2), 16); Eq(R(p.Accent, 5) > R(p.Accent, 1), true, "mavi resimden mavi vurgu"); Eq(R(p.Background, 1) + R(p.Background, 3) + R(p.Background, 5) < 120, true, "arka plan koyu kalır"); Eq(Palette.From(new byte[400]).Accent, "#C9CDD3", "renksiz resim");
+    Eq(SettingsStore.Parse("""{"Weather":{"City":"X","Lat":999}}""").Weather.City, "", "bozuk koordinat");
+}
+
+// Tam ekran: iki ekran, video birinde, odak ötekinde
+{
+    IntPtr a = 1, b = 2;
+    string Full(params Logic.Cover[] w) => string.Join(",", Logic.FullscreenMonitors(w).OrderBy(x => x));
+    Eq(Full(new(b, false, false, true), new(a, true, false, false)), "1", "odak öteki ekrandayken video tam ekran kalır");
+    Eq(Full(new(a, false, false, true), new(a, true, false, false)), "", "videonun üstünde başka pencere açılınca çubuk gelir");
+    Eq(Full(new(a, false, true, false), new(a, true, false, true)), "1", "hep üstte duran küçük pencere sayılmaz");
+    Eq(Full(new(a, true, true, true), new(b, true, false, false)), "1,2", "iki ekran da tam ekran olabilir");
+    var m = (0, 0, 1920, 1080); var work = (0, 0, 1920, 1010);
+    Eq(Logic.Fills(m, m, work, false), true, "kenarlıksız tam ekran");
+    Eq(Logic.Fills(m, m, work, true), true, "çerçevesi duran tam ekran");
+    Eq(Logic.Fills((-8, -8, 1928, 1018), m, work, true), false, "büyütülmüş pencere tam ekran değil");
+    Eq(Logic.Fills((-8, -8, 1928, 1088), m, m, true), false, "yer ayrılmamışken büyütülmüş pencere tam ekran değil");
+}
+
 // Bildirim veritabanı: Windows'taki şemanın aynısı, WAL kipinde, yazan bağlantı açıkken okunur
 System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(NoticeDb).Assembly, (name, _, _) => name == "winsqlite3" && !OperatingSystem.IsWindows() ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
 var dbf = Path.Combine(Path.GetTempPath(), "kiyi-" + Guid.NewGuid().ToString("N") + ".db");

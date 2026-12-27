@@ -33,11 +33,15 @@ public static class Theme
     }
     static SolidColorBrush B(Color c, double a = 1) { var b = new SolidColorBrush(Color.FromArgb((byte)(a * 255), c.R, c.G, c.B)); b.Freeze(); return b; }
 
+    /// <summary>Masaüstü resminden çıkarılan renkler; hesaplanana kadar null.</summary>
+    public static (string Background, string Text, string Accent)? FromWallpaper;
+
     public static void Apply()
     {
         var o = SettingsStore.Current.Look; var r = Application.Current.Resources;
-        var bg = C(o.Background); var tx = C(o.Text);
-        var ac = C(o.UseWindowsAccent ? WindowsActions.AccentColor() ?? o.Accent : o.Accent);
+        var auto = o.FromWallpaper ? FromWallpaper : null;
+        var bg = C(auto?.Background ?? o.Background); var tx = C(auto?.Text ?? o.Text);
+        var ac = C(auto?.Accent ?? (o.UseWindowsAccent ? WindowsActions.AccentColor() ?? o.Accent : o.Accent));
         r["BgBrush"] = B(bg, o.Opacity); r["SolidBrush"] = B(bg); r["TextBrush"] = B(tx);
         r["DimBrush"] = B(tx, .66); r["FaintBrush"] = B(tx, .08); r["HoverBrush"] = B(tx, .12); r["TrackBrush"] = B(tx, .22);
         r["AccentBrush"] = B(ac); r["AccentSoftBrush"] = B(ac, .2);
@@ -169,6 +173,27 @@ public static class Ui
     }
 
     public static MenuItem Item(string text, Action a, bool enabled = true) { var m = new MenuItem { Header = text, IsEnabled = enabled }; m.Click += (_, _) => a(); return m; }
+}
+
+/// <summary>Başka bir pencerenin canlı küçük görüntüsü. Resmi Windows çizer, biz yalnızca yerini söyleriz.</summary>
+public sealed class LiveThumb : FrameworkElement
+{
+    readonly IntPtr _src; IntPtr _id; string _rect = "";
+    public bool Working => _id != IntPtr.Zero;
+    public LiveThumb(IntPtr src)
+    {
+        _src = src; Loaded += (_, _) => { if (_id == IntPtr.Zero && PresentationSource.FromVisual(this) is HwndSource h && Native.DwmRegisterThumbnail(h.Handle, _src, out var id) == 0) { _id = id; Update(); } };
+        LayoutUpdated += (_, _) => Update(); Unloaded += (_, _) => { if (_id != IntPtr.Zero) Native.DwmUnregisterThumbnail(_id); _id = IntPtr.Zero; _rect = ""; };
+    }
+    void Update()
+    {
+        if (_id == IntPtr.Zero || PresentationSource.FromVisual(this) is not HwndSource h || h.RootVisual is not Visual root || ActualWidth < 1) return;
+        if (Native.DwmQueryThumbnailSourceSize(_id, out var s) != 0 || s.W <= 0 || s.H <= 0) return;
+        var t = TransformToAncestor(root); var d = h.CompositionTarget!.TransformToDevice; var a = d.Transform(t.Transform(new Point(0, 0))); var b = d.Transform(t.Transform(new Point(ActualWidth, ActualHeight)));
+        double w = b.X - a.X, he = b.Y - a.Y, k = Math.Min(1, Math.Min(w / s.W, he / s.H)), dw = s.W * k, dh = s.H * k, x = a.X + (w - dw) / 2, y = a.Y + (he - dh) / 2;
+        var p = new Native.THUMBPROPS { Flags = 1 | 4 | 8, Opacity = 255, Visible = true, Dest = new Native.RECT { L = (int)x, T = (int)y, R = (int)(x + dw), B = (int)(y + dh) } };
+        var sig = $"{p.Dest.L},{p.Dest.T},{p.Dest.R},{p.Dest.B}"; if (sig == _rect) return; if (Native.DwmUpdateThumbnailProperties(_id, ref p) == 0) _rect = sig;
+    }
 }
 
 /// <summary>Zamanlayıcı halkası.</summary>

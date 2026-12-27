@@ -38,6 +38,27 @@ public static class Logic
         catch (System.Xml.XmlException) { return null; }
     }
 
+    // ---- Tam ekran ----
+    public readonly record struct Cover(IntPtr Monitor, bool Full, bool Topmost, bool Front);
+
+    /// <summary>En üstteki penceresi tam ekran olan monitörler. Hep üstte duran küçük pencereler (resim içinde resim gibi) sayılmaz.</summary>
+    public static HashSet<IntPtr> FullscreenMonitors(IEnumerable<Cover> topDown)
+    {
+        var seen = new HashSet<IntPtr>(); var full = new HashSet<IntPtr>();
+        foreach (var w in topDown)
+            if ((w.Full || w.Front || !w.Topmost) && seen.Add(w.Monitor) && w.Full) full.Add(w.Monitor);
+        return full;
+    }
+
+    /// <summary>Pencere bütün ekranı kaplıyor mu? Büyütülmüş çerçeveli pencere, ancak çubuğa ayrılan yeri de örtüyorsa ya da ekranla birebir aynıysa tam ekrandır.</summary>
+    public static bool Fills((int L, int T, int R, int B) r, (int L, int T, int R, int B) m, (int L, int T, int R, int B) work, bool maximizedFrame)
+    {
+        if (r.L > m.L || r.T > m.T || r.R < m.R || r.B < m.B) return false;
+        const int overhang = 20;
+        bool reserved = work.L - m.L > overhang || work.T - m.T > overhang || m.R - work.R > overhang || m.B - work.B > overhang;
+        return !maximizedFrame || reserved || r == m;
+    }
+
     // ---- Pencere gruplama ----
     /// <summary>Aynı uygulamanın pencerelerini tek düğmede toplayan anahtar.</summary>
     public static string GroupKey(string? appId, string? exePath)
