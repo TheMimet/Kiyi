@@ -27,13 +27,17 @@ Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`
 - `Media.cs`, `SystemServices.cs`, `Apps.cs`: müzik, ses, pil, ağ, uygulama listesi, simgeler
 - `IslandWindow.cs`, `IslandPages.cs`, `DockWindow.cs`, `StartWindow.cs`, `SettingsWindow.cs`: arayüz
 - `Feeds.cs`, `Online.cs`: hava durumu, şarkı sözü, duvar kağıdından renk
+- `Planner.cs`, `Calendar.cs`: .ics okuma, hatırlatıcılar
+- `Monitor.cs`, `FileSearch.cs`, `Tray.cs`, `Glass.cs`, `Widgets.cs`, `Updater.cs`: sistem ölçümü, dosya arama, tepsi, bulanık cam, masaüstü araçları, sürüm geçişi
 - `Keyboard.cs`, `Hardware.cs`: Windows tuşu; Bluetooth, Wi-Fi, parlaklık ve olay baloncukları
 - `Logic.cs`, `Settings.cs`: Windows'a bağlı olmayan, testli kısım
 
 ## Veriler
 Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. İnternete şu durumlarda çıkılır: "web'de ara" seçilince, duvar kağıdı seçkisi kullanılınca (Wallhaven, Bing), hava durumu için şehir seçilince (Open-Meteo) ve şarkı sözü açılınca (LRCLIB; şarkının adı ve sanatçısı gönderilir). Son ikisi kapalı başlar.
 
-Simgeler: [Lucide](https://lucide.dev), ISC lisansı.
+Yeni sürüm, çalışan klasörün yanına `Kiyi-X.Y.Z` adıyla kopyalanır; kopyalama bitince içine boş bir `hazir` dosyası konur. Kıyı bunu bir dakika içinde görür ve Ayarlar > Genel'de geçiş düğmesi gösterir.
+
+Sistem tepsisi: [ManagedShell](https://github.com/cairoshell/ManagedShell), Apache 2.0. Simgeler: [Lucide](https://lucide.dev), ISC lisansı.
 
 `Kiyi.exe --tani KLASÖR` bilgisayarda kendini sınayıp `rapor.txt` yazar; `--tani KLASÖR --dayan DAKİKA` rastgele işlemlerle uzun süre zorlar.
 

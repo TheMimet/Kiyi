@@ -33,4 +33,6 @@
     <Compile Include="src/**/*.cs" />
     <Resource Include="assets/kiyi.ico" />
   </ItemGroup>
+  <!-- Sistem tepsisi simgeleri. Apache 2.0, https://github.com/cairoshell/ManagedShell -->
+  <ItemGroup><PackageReference Include="ManagedShell" Version="0.0.379" /></ItemGroup>
 </Project>

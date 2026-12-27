@@ -25,8 +25,16 @@ public sealed class StartWindow : OverlayWindow
         _box.TextChanged += (_, _) => { _files.Clear(); _filesFor = ""; Fill(); _wait.Stop(); if (O.FileSearch && !_app.Demo && Logic.FileQuery(_box.Text) != null) _wait.Start(); };
         _wait.Tick += (_, _) => { _wait.Stop(); FindFiles(_box.Text.Trim()); };
         PreviewKeyDown += Keys;
+        _panel.LayoutUpdated += (_, _) => { if (IsVisible) _glass?.Follow(_panel, Handle, 20); }; IsVisibleChanged += (_, _) => { if (!IsVisible) _glass?.Hide(); };
         Deactivated += (_, _) => { if (!_menu) Close_(); };
         app.Catalog.Changed += () => { if (IsVisible) Fill(); };
+    }
+
+    Glass? _glass;
+    void SetGlass()
+    {
+        bool on = SettingsStore.Current.Look.Glass && !_app.Demo; if (on) _glass ??= new Glass(); else { _glass?.Dispose(); _glass = null; }
+        _panel.SetResourceReference(Border.BackgroundProperty, _glass is { Works: true } ? "GlassBrush" : "BgBrush");
     }
 
     public void Toggle(DockWindow? from)
@@ -37,7 +45,7 @@ public sealed class StartWindow : OverlayWindow
         var foot = Footer(); foot.Margin = new Thickness(0, 12, 0, 0); _body.Margin = new Thickness(0, 14, 0, 0);
         if (_box.Parent is Grid g) g.Children.Clear();
         _panel.Child = Ui.Rows("auto,*,auto", _box, _body, foot);
-        _all = false; _box.Clear(); Fill();
+        _all = false; _box.Clear(); Fill(); SetGlass();
         Show(); PlaceNear(from); AllowFocus(true); _box.Focus();
         _panel.Opacity = 0; Ui.Animate(_panel, OpacityProperty, 1, 130);
     }

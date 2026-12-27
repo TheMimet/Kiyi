@@ -80,8 +80,9 @@ static class DemoData
             a.Timer.Start(TimeSpan.FromMinutes(25), "Odaklanma"); a.Island.Summon("zamanlayici"); await Wait(); Save(isl, P("centik-sayac"));
             foreach (var e in new[] { DockEdge.Alt, DockEdge.Sol, DockEdge.Ust }) foreach (var sh in new[] { DockShape.Yuzen, DockShape.TamGenislik })
             { SettingsStore.Current.Dock.Edge = e; SettingsStore.Current.Dock.Shape = sh; SettingsStore.Commit(); await Wait(400); Save((FrameworkElement)a.FirstDock!.Content, P($"cubuk-{e}-{sh}")); }
+            foreach (var st in new[] { WidgetStyle.Kart, WidgetStyle.Yalin }) { SettingsStore.Current.Widgets.Style = st; foreach (var w in SettingsStore.Current.Widgets.Items) w.On = true; SettingsStore.Commit(); await Wait(900); foreach (var w in a.Widgets) Save(w.Card, P($"arac-{w.Kind}-{st}")); }
             a.StartPanel.Toggle(null); await Wait(); Save((FrameworkElement)a.StartPanel.Content, P("baslat"));
-            foreach (var p in new[] { "gorunum", "duvar", "centik", "cubuk", "baslat", "bildirim", "icerik", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
+            foreach (var p in new[] { "gorunum", "duvar", "centik", "cubuk", "baslat", "bildirim", "icerik", "araclar", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
         }
         catch (Exception e) { Log.Write("görüntü alma", e); File.WriteAllText(Path.Combine(dir, "hata.txt"), e.ToString()); code = 1; }
         a.Shutdown(code);

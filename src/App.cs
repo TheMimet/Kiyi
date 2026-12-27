@@ -31,6 +31,7 @@ public static class Program
             Environment.SetEnvironmentVariable("KIYI_VERI", Path.Combine(DiagFolder, "veri")); SettingsStore.Folder = Path.Combine(DiagFolder, "veri");
         }
         int d = Array.IndexOf(args, "--dayan"); if (d >= 0 && d + 1 < args.Length) double.TryParse(args[d + 1], System.Globalization.CultureInfo.InvariantCulture, out SoakMinutes);
+        int y = Array.IndexOf(args, "--yerine"); if (y >= 0 && y + 1 < args.Length && int.TryParse(args[y + 1], out var old)) try { using var p = System.Diagnostics.Process.GetProcessById(old); p.WaitForExit(20000); } catch (ArgumentException) { } // eski sürüm kapansın
         bool demo = args.Contains("--demo");
         if (demo) SettingsStore.Folder = Path.Combine(Path.GetTempPath(), "kiyi-demo");
         using var one = new Mutex(true, MutexName + (demo ? "Demo" : ""), out bool first);
@@ -58,6 +59,10 @@ public sealed class App : Application
     public WallpaperService Wallpapers { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
     public CalendarService Calendar { get; private set; } = null!;
+    public TrayHost Tray { get; private set; } = null!;
+    readonly List<WidgetWindow> _widgets = new();
+    public IReadOnlyList<WidgetWindow> Widgets => _widgets;
+    public Updater Updates { get; private set; } = null!;
     public LoadProbe Load { get; private set; } = null!;
     public LyricsService Lyrics { get; private set; } = null!;
     public RadioService Radios { get; private set; } = null!;
@@ -87,7 +92,7 @@ public sealed class App : Application
         Theme.Apply();
 
         Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData(); Wallpapers = new WallpaperService(Dispatcher);
-        Weather = new WeatherService(Dispatcher); Lyrics = new LyricsService(this); Calendar = new CalendarService(this); Load = new LoadProbe(this); Radios = new RadioService(Dispatcher); Brightness = new BrightnessService(Dispatcher);
+        Weather = new WeatherService(Dispatcher); Lyrics = new LyricsService(this); Calendar = new CalendarService(this); Load = new LoadProbe(this); Tray = new TrayHost(this); Updates = new Updater(this); Radios = new RadioService(Dispatcher); Brightness = new BrightnessService(Dispatcher);
         WinKey = new WinKeyHook(Dispatcher); WinKey.Start += () => StartPanel.Toggle(FirstDock); WinKey.Number += n => FirstDock?.Activate(n); Wallpapers.Changed += WallColours;
         Notices = new NotificationService(Dispatcher) { NameOf = Catalog.NameOf };
         if (!Demo) Data.Load();
@@ -100,7 +105,7 @@ public sealed class App : Application
         _guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; _guard.Tick += (_, _) => TaskbarController.Reassert(); _guard.Start();
 
         if (Demo) DemoData.Fill(this);
-        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); Wallpapers.Start(); Weather.Start(); Calendar.Start(); _events = new EventService(this); _events.Start(); }
+        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); Wallpapers.Start(); Weather.Start(); Calendar.Start(); if (Program.DiagFolder == null) Updates.Start(); _events = new EventService(this); _events.Start(); }
         ApplySettings();
         if (!Demo) Settle(TimeSpan.FromSeconds(6)); // açılıştaki geçici belleği geri ver
         if (!Demo && Program.DiagFolder == null && !SettingsStore.Current.FirstRunDone)
@@ -128,8 +133,8 @@ public sealed class App : Application
     // ---- Ayarların uygulanması ----
     void ApplySettings()
     {
-        Theme.Apply(); var s = SettingsStore.Current;
-        ApplyDocks();
+        Theme.Apply(); var s = SettingsStore.Current; if (!Demo) Tray.Apply(s.Dock is { Enabled: true, TrayIcons: true, ShowTrayButton: true });
+        ApplyDocks(); ApplyWidgets();
         if (s.Island.Enabled) { Island.Show(); Island.ApplySettings(); } else Island.Hide();
         if (!Demo) { _toast!.Apply(); Hotkeys(); WinKey.Apply(s.Hotkeys.WinKey, s.Hotkeys.WinNumbers && s.Dock.Enabled); Weather.Refresh(); WallColours(); }
         Lyrics.Check();
@@ -174,6 +179,12 @@ public sealed class App : Application
         }
     }
     bool _warned;
+    void ApplyWidgets()
+    {
+        var want = SettingsStore.Current.Widgets.Items.Where(w => w.On).ToList();
+        foreach (var w in _widgets.Where(w => want.All(x => x != w.Item)).ToList()) { _widgets.Remove(w); w.Close(); }
+        foreach (var x in want) { var w = _widgets.FirstOrDefault(y => y.Item == x); if (w == null) { w = new WidgetWindow(this, x); _widgets.Add(w); w.Build(); w.Show(); } else w.Build(); w.Put(); }
+    }
     void CloseDocks() { foreach (var d in _docks) d.Close(); _docks.Clear(); }
     public void SyncDocks() { foreach (var d in _docks) d.Build(); }
     public double TopDockHeight(IntPtr mon) => SettingsStore.Current.Dock is { Enabled: true, Edge: DockEdge.Ust, AutoHide: false } && _docks.Any(d => d.Monitor == mon) ? DockWindow.Reserved : 0;
@@ -313,7 +324,7 @@ public sealed class App : Application
     void Cleanup()
     {
         if (_quitting) return; _quitting = true;
-        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Weather.Stop(); Calendar.Stop(); _events?.Stop(); WinKey.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
+        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Weather.Stop(); Calendar.Stop(); Updates.Stop(); _events?.Stop(); WinKey.Stop(); Shell.Stop(); _toast?.Undo(); foreach (var w in _widgets) w.Close(); _widgets.Clear(); CloseDocks(); if (!Demo) Tray.Stop(); if (!Demo) TaskbarController.Restore();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_msg != null && !Demo) { Native.DeregisterShellHookWindow(_msg.Handle); Native.RemoveClipboardFormatListener(_msg.Handle); }
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreference;

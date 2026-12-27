@@ -254,6 +254,7 @@ public static class WindowsActions
         return k?.GetValue("AccentColor") is int abgr ? $"#{abgr & 0xFF:X2}{(abgr >> 8) & 0xFF:X2}{(abgr >> 16) & 0xFF:X2}" : null;
     }
 
+    public static void AutostartAt(string exe) { using var k = Registry.CurrentUser.CreateSubKey(RunKey); k.SetValue("Kiyi", $"\"{exe}\""); }
     public static bool Autostart
     {
         get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Kiyi") is string s && s.Contains(Environment.ProcessPath ?? "?", StringComparison.OrdinalIgnoreCase); }

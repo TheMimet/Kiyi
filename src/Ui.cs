@@ -42,7 +42,7 @@ public static class Theme
         var auto = o.FromWallpaper ? FromWallpaper : null;
         var bg = C(auto?.Background ?? o.Background); var tx = C(auto?.Text ?? o.Text);
         var ac = C(auto?.Accent ?? (o.UseWindowsAccent ? WindowsActions.AccentColor() ?? o.Accent : o.Accent));
-        r["BgBrush"] = B(bg, o.Opacity); r["SolidBrush"] = B(bg); r["TextBrush"] = B(tx);
+        r["BgBrush"] = B(bg, o.Opacity); r["SolidBrush"] = B(bg); r["GlassBrush"] = B(bg, Math.Min(o.Opacity, .5)); r["TextBrush"] = B(tx);
         r["DimBrush"] = B(tx, .66); r["FaintBrush"] = B(tx, .08); r["HoverBrush"] = B(tx, .12); r["TrackBrush"] = B(tx, .22);
         r["AccentBrush"] = B(ac); r["AccentSoftBrush"] = B(ac, .2);
         r["OnAccentBrush"] = Lum(ac) > .32 ? B(Color.FromRgb(20, 18, 14)) : Brushes.White;
@@ -253,7 +253,7 @@ public abstract class OverlayWindow : Window
         else Native.SetExStyle(Handle, Native.WS_EX_NOACTIVATE);
     }
     /// <summary>Fiziksel piksel cinsinden yerleştirir (farklı ölçekli ekranlarda da doğru).</summary>
-    protected void Place(double x, double y, double w, double h) { _last = (x, y, w, h); Native.SetWindowPos(Handle, Native.HWND_TOPMOST, (int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h), Native.SWP_NOACTIVATE); }
+    protected void Place(double x, double y, double w, double h) { _last = (x, y, w, h); Native.SetWindowPos(Handle, Layer, (int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h), Native.SWP_NOACTIVATE); }
     (double X, double Y, double W, double H)? _last;
     protected override void OnDpiChanged(DpiScale a, DpiScale b)
     {
@@ -261,5 +261,6 @@ public abstract class OverlayWindow : Window
         // WPF ölçek değişince pencereyi kendi boyutlandırır; bizim yerleşimimizi geri koy.
         Dispatcher.BeginInvoke(() => { if (_last is { } l && Handle != IntPtr.Zero) Place(l.X, l.Y, l.W, l.H); });
     }
-    public void Raise() => Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+    protected virtual IntPtr Layer => Native.HWND_TOPMOST;
+    public void Raise() => Native.SetWindowPos(Handle, Layer, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
 }

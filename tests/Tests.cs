@@ -124,6 +124,7 @@ Directory.Delete(SettingsStore.Folder, true);
     Eq(R("çay iç"), "yok", "zamansız"); Eq(R("çiçek al", D(2027, 1, 10)), "0110.0900|çiçek al|Yok", "seçili gün"); Eq(R("16:00 kuaför", D(2027, 1, 10)), "0110.1600|kuaför|Yok", "seçili gün ve saat");
     Eq(R("saat 18:00'de maç"), "1227.1800|maç|Yok", "saat eki"); Eq(ReminderText.Next(D(2026, 12, 20, 9), Repeat.HerHafta, now), D(2027, 1, 3, 9), "sonraki hafta");
     Eq(Logic.FileQuery("rapor 2026"), "CONTAINS(System.FileName,'\"rapor*\" AND \"2026*\"')", "dosya sorgusu"); Eq(Logic.FileQuery("a'b\") OR 1"), "CONTAINS(System.FileName,'\"a*\" AND \"b*\" AND \"OR*\" AND \"1*\"')", "sorguya kaçış yok"); Eq(Logic.FileQuery("x"), null, "tek harf aranmaz");
+    Eq(Logic.FolderVersion("Kiyi-0.6.0")?.ToString(), "0.6.0", "klasör sürümü"); Eq(Logic.FolderVersion("Kiyi-yedek"), null, "başka klasör"); Eq(Logic.FolderVersion("Kiyi-0.6"), null, "eksik sürüm");
     Eq(Logic.Rate(1536), "1,5 KB/sn", "hız"); Eq(Logic.Rate(12_900_000), "12 MB/sn", "hız MB");
 }
 

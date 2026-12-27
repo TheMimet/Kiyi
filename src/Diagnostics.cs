@@ -109,6 +109,7 @@ static class Diagnostics
                 T("Her ekranda bir çubuk", a.DockCount == screens.Length && all, $"{a.DockCount} çubuk, {screens.Length} ekran"); s.Dock.AllMonitors = false; SettingsStore.Commit(); await Task.Delay(800);
             }
             await FullscreenTest(a, T, Until);
+            await Extras(a, T, W, Until, dir);
             Native.Press(0x5B); await Task.Delay(1500); Native.Press(0x1B); T("Başlat menüsünden sonra çubuk gizli kalıyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 3000));
             DemoData.Save((FrameworkElement)a.FirstDock!.Content, Path.Combine(dir, "cubuk.png"));
             TaskbarController.Peek(TimeSpan.FromSeconds(3)); T("Tepsi düğmesi çubuğu gösteriyor", await Until(() => Bars().Any(Native.IsWindowVisible), 1500)); T("ve yeniden gizliyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 5000));
@@ -141,6 +142,24 @@ static class Diagnostics
     }
 
     /// <summary>Duvar kağıdı kaynakları ve masaüstüne uygulama; sonunda eski resim ve yerleşim geri konur.</summary>
+    static async Task Extras(App a, Action<string, bool, string> T, Action<string> W, Func<Func<bool>, int, Task<bool>> until, string dir)
+    {
+        var s = SettingsStore.Current;
+        s.Dock.TrayIcons = true; SettingsStore.Commit(); await until(() => a.Tray.Icons.Any(), 6000); await Task.Delay(1500); T("Tepsi simgeleri alınıyor", a.Tray.Active && a.Tray.Icons.Any(), $"{a.Tray.Icons.Count()} simge, resmi olan {a.Tray.Icons.Count(i => i.Icon != null)}");
+        s.Dock.TrayIcons = false; SettingsStore.Commit(); T("Tepsi Gezgin'e geri veriliyor", !a.Tray.Active, "");
+        s.Look.Glass = true; SettingsStore.Commit(); await Task.Delay(700); using (var g = new Glass()) T("Bulanık cam destekleniyor", g.Works, "");
+        foreach (var w in s.Widgets.Items) w.On = true; SettingsStore.Commit(); await Task.Delay(1200);
+        T("Masaüstü araçları", a.Widgets.Count == 4 && a.Widgets.All(w => w.IsVisible), $"{a.Widgets.Count} araç");
+        Native.Press(0x5B, 0x44); await Task.Delay(1500); Shot(Path.Combine(dir, "cam-cubuk.png")); Native.Press(0x5B, 0x44); await Task.Delay(1000); T("Araçlar pencerelerin altına dönüyor", a.Widgets.All(w => (Native.ExStyle(w.Handle) & Native.WS_EX_TOPMOST) == 0), "");
+        foreach (var w in s.Widgets.Items) w.On = false; s.Look.Glass = false; SettingsStore.Commit(); await Task.Delay(500);
+    }
+    /// <summary>Bulanık camı görmek için yalnızca çubuğun olduğu şeridi kaydeder.</summary>
+    static void Shot(string file)
+    {
+        var d = ((App)System.Windows.Application.Current).FirstDock; if (d == null) return; var m = Native.MonitorInfo(d.Monitor).Monitor; int h = (int)(DockWindow.Reserved * Native.Scale(d.Monitor)) + 4;
+        using var b = new System.Drawing.Bitmap(m.W, h); using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(m.L, m.B - h, 0, 0, b.Size); b.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     /// <summary>Bir ekranda tam ekran pencere varken çubuk kaybolmalı; odak öteki ekrana geçse de geri gelmemeli.</summary>
     static async Task FullscreenTest(App a, Action<string, bool, string> T, Func<Func<bool>, int, Task<bool>> until)
     {

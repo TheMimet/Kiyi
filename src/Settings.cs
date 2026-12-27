@@ -37,6 +37,8 @@ public sealed class Appearance
     /// <summary>Renkler masaüstü resminden çıkarılır ve onunla değişir.</summary>
     public bool FromWallpaper { get; set; }
     public double Opacity { get; set; } = 0.94;
+    /// <summary>Çubuk ve Başlat'ın arkasını bulanıklaştırır.</summary>
+    public bool Glass { get; set; }
     public string Font { get; set; } = "Segoe UI Variable Text";
     public double Scale { get; set; } = 1.0;
     public double AnimationSpeed { get; set; } = 1.0;
@@ -111,6 +113,8 @@ public sealed class DockOptions
     public bool ShowBattery { get; set; } = true;
     public bool ShowBell { get; set; } = true;
     public bool ShowTrayButton { get; set; } = true;
+    /// <summary>Tepsi simgeleri Kıyı'da açılır; kapalıyken Windows görev çubuğu kısa süre gösterilir.</summary>
+    public bool TrayIcons { get; set; }
     public bool ShowDesktopButton { get; set; } = true;
     public List<PinnedApp> Pins { get; set; } = new();
     public bool PinsSeeded { get; set; }
@@ -149,6 +153,31 @@ public sealed class WallpaperOptions
     public string Folder { get; set; } = "";
 }
 
+public enum WidgetKind { Saat, Hava, Muzik, Not }
+public enum WidgetStyle { Kart, Yalin }
+public sealed class Widget
+{
+    public WidgetKind Kind { get; set; }
+    public bool On { get; set; }
+    /// <summary>Ekranın sol üst köşesine uzaklık (dip).</summary>
+    public double X { get; set; }
+    public double Y { get; set; }
+    public string Screen { get; set; } = "";
+    public double Scale { get; set; } = 1;
+}
+public sealed class WidgetOptions
+{
+    public WidgetStyle Style { get; set; } = WidgetStyle.Kart;
+    public bool Locked { get; set; }
+    public List<Widget> Items { get; set; } = new();
+    public void Normalize()
+    {
+        Items = (Items ?? new()).Where(w => w != null && Enum.IsDefined(w.Kind)).GroupBy(w => w.Kind).Select(g => g.First()).ToList();
+        foreach (var k in Enum.GetValues<WidgetKind>()) if (Items.All(w => w.Kind != k)) Items.Add(new Widget { Kind = k, X = 40, Y = 60 + 170 * (int)k });
+        foreach (var w in Items) { w.Screen ??= ""; w.Scale = double.IsFinite(w.Scale) ? Math.Clamp(w.Scale, .6, 2) : 1; if (!double.IsFinite(w.X)) w.X = 40; if (!double.IsFinite(w.Y)) w.Y = 60; }
+    }
+}
+
 public sealed class WeatherOptions
 {
     /// <summary>Boşken hiçbir istek gitmez; konum tahmin edilmez.</summary>
@@ -179,13 +208,14 @@ public sealed class Settings
     public HotkeyOptions Hotkeys { get; set; } = new();
     public WallpaperOptions Wallpaper { get; set; } = new();
     public WeatherOptions Weather { get; set; } = new();
+    public WidgetOptions Widgets { get; set; } = new();
     /// <summary>Etkinlikten kaç dakika önce haber verilsin; 0 kapalı.</summary>
     public int CalendarLead { get; set; } = 10;
 
     /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
     public void Normalize()
     {
-        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new(); Wallpaper ??= new(); Weather ??= new();
+        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new(); Wallpaper ??= new(); Weather ??= new(); Widgets ??= new(); Widgets.Normalize();
         Look.Background = Hex(Look.Background, "#101216"); Look.Text = Hex(Look.Text, "#F4F3EF"); Look.Accent = Hex(Look.Accent, "#F2B45C");
         Look.Opacity = Clamp(Look.Opacity, .3, 1, .94);
         Look.Scale = Clamp(Look.Scale, .8, 1.5, 1);

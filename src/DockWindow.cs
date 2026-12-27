@@ -50,11 +50,40 @@ public sealed class DockWindow : OverlayWindow
         MouseMove += (_, e) => Magnify(e.GetPosition(_apps)); MouseLeave += (_, _) => Magnify(null);
         MouseRightButtonUp += (_, e) => { if (!e.Handled) { e.Handled = true; ShowMenu(BarMenu()); } };
         _popOpen.Tick += (_, _) => { _popOpen.Stop(); if (_popItem is { } i && i.Root.IsMouseOver) OpenPopup(i); };
-        _popClose.Tick += (_, _) => { bool over = _popup.Child is { IsMouseOver: true } || _popItem?.Root.IsMouseOver == true; _popOut = over ? 0 : _popOut + 1; if (_popOut >= 3) ClosePopup(); };
-        _tick.Tick += (_, _) => { foreach (var t in _statusTicks) t(); AutoHideTick(); };
+        _popClose.Tick += (_, _) => { bool over = _popup.Child is { IsMouseOver: true } || _popItem?.Root.IsMouseOver == true || _trayOpen && _trayBtn?.IsMouseOver == true; _popOut = over ? 0 : _popOut + 1; if (_popOut >= 3) ClosePopup(); };
+        _tick.Tick += (_, _) => { foreach (var t in _statusTicks) t(); AutoHideTick(); GlassTick(); }; _bg.LayoutUpdated += (_, _) => GlassTick(); app.Tray.Changed += OnTray;
         app.Shell.Changed += Sync; app.Notices.Changed += OnNotices; app.Audio.Changed += OnAudio; app.Catalog.Changed += Sync;
-        Closed += (_, _) => { app.Shell.Changed -= Sync; app.Notices.Changed -= OnNotices; app.Audio.Changed -= OnAudio; app.Catalog.Changed -= Sync; _tick.Stop(); ClosePopup(); RemoveAppBar(); };
+        Closed += (_, _) => { app.Shell.Changed -= Sync; app.Notices.Changed -= OnNotices; app.Audio.Changed -= OnAudio; app.Catalog.Changed -= Sync; _tick.Stop(); ClosePopup(); RemoveAppBar(); app.Tray.Changed -= OnTray; _glass?.Dispose(); _glass = null; _gone = true; };
     }
+    Glass? _glass; bool _gone, _glassOn;
+    void GlassTick()
+    {
+        if (_gone || Handle == IntPtr.Zero || _app.Demo) return; bool on = SettingsStore.Current.Look.Glass;
+        if (on && _glass == null) _glass = new Glass(); on = on && _glass!.Works; if (on != _glassOn) { _glassOn = on; _bg.SetResourceReference(Border.BackgroundProperty, on ? "GlassBrush" : "BgBrush"); }
+        if (_glass == null) return; if (!on) { _glass.Dispose(); _glass = null; return; }
+        if (_full || _slid || !IsVisible) _glass.Hide(); else _glass.Follow(_bg, Handle, _bg.CornerRadius.TopLeft);
+    }
+
+    // ---- Tepsi simgeleri ----
+    bool _trayOpen;
+    void OnTray() { if (_trayOpen && _popup.IsOpen) OpenTray(); }
+    void OpenTray()
+    {
+        var l = _app.Tray.Icons.ToList(); UIElement body;
+        if (l.Count == 0) { var t = Ui.Text("Tepside simge yok", 12.5, "Dim"); t.Margin = new Thickness(12, 9, 12, 9); body = t; }
+        else
+        {
+            var g = new UniformGrid { Columns = Math.Min(6, Math.Max(3, (int)Math.Ceiling(Math.Sqrt(l.Count)))) };
+            foreach (var i in l)
+            {
+                var img = new Image { Width = 18, Height = 18, Stretch = Stretch.Uniform }; img.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Icon") { Source = i }); var c = new Border { Padding = new Thickness(9), CornerRadius = new CornerRadius(9), Child = img, Background = Brushes.Transparent };
+                c.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Title") { Source = i }); c.MouseEnter += (_, _) => c.SetResourceReference(Border.BackgroundProperty, "HoverBrush"); c.MouseLeave += (_, _) => c.Background = Brushes.Transparent; TrayHost.Wire(c, i); c.MouseUp += (_, _) => Dispatcher.BeginInvoke(ClosePopup); g.Children.Add(c);
+            }
+            body = g;
+        }
+        ShowPopup(body, _trayBtn!); _popItem = null; _trayOpen = true; _popClose.Start();
+    }
+    FrameworkElement? _trayBtn;
     void OnNotices() { StatusTick(); foreach (var i in _items.Values) PaintBadge(i); }
     void OnAudio(bool _) => StatusTick();
     void StatusTick() { foreach (var t in _statusTicks) t(); }
@@ -350,7 +379,7 @@ public sealed class DockWindow : OverlayWindow
     // ---- Pencere listesi ----
     void OpenPopup(Item it)
     {
-        if (it.Windows.Count == 0) { ClosePopup(); return; }
+        if (it.Windows.Count == 0) { ClosePopup(); return; } _trayOpen = false;
         var sig = it.Key + string.Join("|", it.Windows.Select(w => w.Hwnd + w.Title)) + _app.Shell.Foreground; if (_popup.IsOpen && _popSig == sig) { _popOut = 0; return; }
         _popItem = it; _popOut = 0; _popSig = sig;
         var m = Native.MonitorInfo(_mon).Monitor; bool live = O.Previews && it.Windows.Count <= (int)((Vertical ? m.H / 180.0 : m.W / 250.0) / (Native.Scale(_mon) * S));
@@ -368,19 +397,23 @@ public sealed class DockWindow : OverlayWindow
             var b = Ui.Button(t, () => { ClosePopup(); Native.Activate(w.Hwnd); }); b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(11, 8, 11, 8);
             p.Children.Add(Ui.Cols("*,auto", b, Ui.IconButton("x", "Pencereyi kapat", () => { Native.Close(w.Hwnd); _app.Shell.Refresh(); }, 13, 8)));
         }
+        ShowPopup(p, it.Root); _popClose.Start();
+    }
+    void ShowPopup(UIElement p, FrameworkElement at)
+    {
         var box = new Border { Padding = new Thickness(5), Child = p, BorderThickness = new Thickness(1), MinWidth = 150, LayoutTransform = new ScaleTransform(S, S) };
         box.SetResourceReference(Border.BackgroundProperty, "SolidBrush"); box.SetResourceReference(Border.BorderBrushProperty, "TrackBrush");
         box.SetResourceReference(System.Windows.Documents.TextElement.FontFamilyProperty, "AppFont"); box.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextBrush");
-        bool same = _popup.IsOpen && _popup.PlacementTarget == it.Root;
+        bool same = _popup.IsOpen && _popup.PlacementTarget == at;
         if (!same) _popup.IsOpen = false;
-        _popup.Child = box; _popup.PlacementTarget = it.Root;
+        _popup.Child = box; _popup.PlacementTarget = at;
         _popup.Placement = PlacementMode.Custom;
         _popup.CustomPopupPlacementCallback = (ps, ts, _) => new[] { new CustomPopupPlacement(O.Edge switch
         {
             DockEdge.Alt => new Point((ts.Width - ps.Width) / 2, -ps.Height - 6), DockEdge.Ust => new Point((ts.Width - ps.Width) / 2, ts.Height + 6),
             DockEdge.Sol => new Point(ts.Width + 6, (ts.Height - ps.Height) / 2), _ => new Point(-ps.Width - 6, (ts.Height - ps.Height) / 2)
         }, PopupPrimaryAxis.None) };
-        _popup.IsOpen = true; _popClose.Start();
+        _popup.IsOpen = true;
         if (PresentationSource.FromVisual(box) is System.Windows.Interop.HwndSource hs) { int round = 2; Native.DwmSetWindowAttribute(hs.Handle, 33, ref round, 4); } // Windows 11 köşeleri yuvarlar
     }
     string _popSig = "";
@@ -391,7 +424,7 @@ public sealed class DockWindow : OverlayWindow
         var it = _items.Values.FirstOrDefault(i => i.Windows.Count > 0); if (it == null) return (0, 0); _popClose.Stop(); OpenPopup(it); _popClose.Stop(); await System.Threading.Tasks.Task.Delay(500);
         int n = 0; void Walk(DependencyObject d) { if (d is LiveThumb { Working: true }) n++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) Walk(VisualTreeHelper.GetChild(d, i)); } if (_popup.Child != null) Walk(_popup.Child); int w = it.Windows.Count; ClosePopup(); return (n, w);
     }
-    void ClosePopup() { _popSig = ""; _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; }
+    void ClosePopup() { _popSig = ""; _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; _trayOpen = false; }
 
     // ---- Menüler ----
     void ShowMenu(ContextMenu m)
@@ -458,7 +491,8 @@ public sealed class DockWindow : OverlayWindow
     void BuildStatus()
     {
         var st = _app.Status; var au = _app.Audio;
-        if (O.ShowTrayButton) Status(() => O.Edge == DockEdge.Ust ? "chevron-down" : "chevron-up", "Sistem tepsisi: Windows görev çubuğunu 8 saniye göster", () => TaskbarController.Peek(TimeSpan.FromSeconds(8)));
+        if (O.ShowTrayButton) Status(() => O.Edge == DockEdge.Ust ? "chevron-down" : "chevron-up", O.TrayIcons ? "Sistem tepsisi" : "Sistem tepsisi: Windows görev çubuğunu 8 saniye göster", () => { if (!_app.Tray.Active) TaskbarController.Peek(TimeSpan.FromSeconds(8)); else if (_trayOpen) ClosePopup(); else { ClosePopup(); OpenTray(); } });
+        _trayBtn = O.ShowTrayButton ? (FrameworkElement)_status.Children[^1] : null;
         if (O.ShowNetwork) Status(() => st.Net == NetKind.Yok ? "wifi-off" : st.Net == NetKind.Kablolu ? "ethernet-port" : "wifi", "Ağ", () => _app.OpenIsland("kontrol", 0x41));
         if (O.ShowVolume) Status(() => IslandWindow.VolumeIcon(au), "Ses. Tekerlekle ayarla", () => _app.OpenIsland("kontrol", 0x41), null, null, d => au.Set(au.Volume + d * .02));
         if (O.ShowBattery) Status(() => st.Charging ? "battery-charging" : "battery", "Pil", () => WindowsActions.Open("ms-settings:powersleep"), () => $"%{st.Battery}", () => st.HasBattery);

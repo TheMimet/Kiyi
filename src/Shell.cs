@@ -219,6 +219,8 @@ public static class TaskbarController
         // Bu arada yeni bir kopya açıldıysa çubuğu o yönetir; durum dosyasını elinden alma.
         if (Mutex.TryOpenExisting(Program.MutexName, out var m)) { m.Dispose(); return; }
         Restore();
+        // Çöken kopya tepsi simgelerini tutuyorduysa uygulamalar onları Gezgin'e yeniden versin.
+        if (SettingsStore.ReadJson<Settings>(Path.Combine(SettingsStore.Folder, "ayarlar.json"))?.Dock?.TrayIcons == true) SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), default, default);
     }
 }
 

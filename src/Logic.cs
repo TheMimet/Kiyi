@@ -38,6 +38,9 @@ public static class Logic
         catch (System.Xml.XmlException) { return null; }
     }
 
+    /// <summary>"Kiyi-0.6.0" klasör adındaki sürüm; başka adlarda null.</summary>
+    public static Version? FolderVersion(string name) => name.StartsWith("Kiyi-", StringComparison.OrdinalIgnoreCase) && name.Count(c => c == '.') == 2 && Version.TryParse(name[5..], out var v) ? v : null;
+
     // ---- Tam ekran ----
     public readonly record struct Cover(IntPtr Monitor, bool Full, bool Topmost, bool Front);
 
