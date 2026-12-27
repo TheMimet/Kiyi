@@ -47,7 +47,7 @@ static class DemoData
             var v = new DrawingVisual(); using (var d = v.RenderOpen()) d.DrawRectangle(new LinearGradientBrush(Theme.C(c1), Theme.C(c2), 60), null, new Rect(0, 0, 320, 192)); var rt = new RenderTargetBitmap(320, 192, 96, 96, PixelFormats.Pbgra32); rt.Render(v);
             var f = Path.Combine(dir, i + ".png"); var en = new PngBitmapEncoder(); en.Frames.Add(BitmapFrame.Create(rt)); using (var fs = File.Create(f)) en.Save(fs); walls.Add(new Wallpaper { Id = "ornek-" + i, Thumb = f, Full = f, Title = "Örnek " + i });
         }
-        a.Wallpapers.SetDemo("doga", walls);
+        a.Wallpapers.SetDemo("sehir", walls);
         var h0 = DateTime.Today.AddHours(DateTime.Now.Hour + 1); s.Weather.City = "İstanbul"; s.Island.Pages.Add("hava");
         a.Weather.SetDemo(new WeatherNow(11.4, 9.2, 2, true, 14, 68, Enumerable.Range(0, 24).Select(i => new WeatherHour(h0.AddHours(i), 11 + 3 * Math.Sin(i / 4.0), new[] { 2, 3, 61, 80, 0 }[i / 5], i < 9)).ToList(), Enumerable.Range(0, 6).Select(i => new WeatherDay(DateTime.Today.AddDays(i), 13 - i % 3, 6 - i % 2, new[] { 2, 61, 80, 3, 0, 71 }[i], new[] { 10, 80, 65, 20, 0, 40 }[i])).ToList()));
         a.Lyrics.SetDemo(Enumerable.Range(0, 60).Select(i => new LyricLine(TimeSpan.FromSeconds(i * 4), $"Örnek söz satırı {i + 1}")).ToList());

@@ -53,7 +53,9 @@ static class Diagnostics
             sw.Restart(); var hits = await FileSearch.Find("a b c d e f g h", 1); T("Dosya arama dizinine bağlanıyor", FileSearch.Problem == null, FileSearch.Problem ?? $"{sw.ElapsedMilliseconds} ms"); sw.Restart(); hits = await FileSearch.Find("doc", 5); W($"Bilgi  dosya araması: {hits.Count} sonuç, {sw.ElapsedMilliseconds} ms");
             for (int i = 0; i < 40 && a.Load.History.Count < 3; i++) { a.Load.Touch(); await Task.Delay(250); }
             T("Sistem ölçümü", a.Load.Now is { RamTotal: > 0, TopRam: not null }, a.Load.Now is { } ld ? $"işlemci %{ld.Cpu * 100:0}, bellek %{ld.Ram * 100:0}, ekran kartı {(ld.Gpu is { } gp ? $"%{gp * 100:0}" : "yok")}, disk {(ld.Disk is { } dk ? $"%{dk * 100:0}" : "yok")}, ağ {Logic.Rate(ld.Down)}" : "ölçüm yok");
-            a.Data.Data.Reminders.Add(new Reminder { Text = "Kıyı deneme", At = DateTime.Now.AddSeconds(-1) }); T("Hatırlatıcı çalıyor", await Until(() => a.Data.Data.Reminders.Count == 0, 9000));
+            // Kişinin tam ekran videosu ya da oyunu varken çubuk, çentik ve baloncuk bilerek gizlidir; bu denetimler o sırada anlamlı sonuç vermez.
+            bool Covered() { bool c = a.Shell.Fullscreen.Contains(Native.PrimaryMonitor()); if (c) W("ATLANDI  Ana ekranda tam ekran bir uygulama açık, sıradaki denetim yapılmadı"); return c; }
+            if (!Covered()) { a.Data.Data.Reminders.Add(new Reminder { Text = "Kıyı deneme", At = DateTime.Now.AddSeconds(-1) }); T("Hatırlatıcı çalıyor", await Until(() => a.Data.Data.Reminders.Count == 0, 9000)); }
             int wins = 0; void Win() => wins++; a.WinKey.Start += Win; a.WinKey.Apply(true, false); W($"Bilgi  Windows tuşu dinleyicisi kuruldu={a.WinKey.Installed}"); a.WinKey.Apply(false, false); a.WinKey.Start -= Win; T("Windows tuşu dinleyicisi", a.WinKey.WasInstalled);
 
             // Sessiz bir parça çalıp medya denetimlerini uçtan uca sına
@@ -87,7 +89,7 @@ static class Diagnostics
             W($"Bilgi  baloncuk penceresi: {(toast != default ? "bulundu" : "bulunamadı")}");
             s.Notifications.WindowsBanner = BannerMode.Tasi; s.Notifications.BannerCorner = Corner.SolUst; SettingsStore.Commit(); SendToast();
             Native.RECT tr = default; bool moved = await Until(() => { for (var h = Native.FindWindowEx(default, default, "Windows.UI.Core.CoreWindow", null); h != default; h = Native.FindWindowEx(default, h, "Windows.UI.Core.CoreWindow", null)) if (ToastMover.IsToast(h) && Native.GetWindowRect(h, out tr) && tr.W > 0) return Math.Abs(tr.L - Work().L) < 3 && Math.Abs(tr.T - Work().T) < 3; return false; }, 5000);
-            T("Baloncuk sol üste taşınıyor", moved, R(tr)); s.Notifications.WindowsBanner = BannerMode.Windows; SettingsStore.Commit();
+            if (!Covered()) T("Baloncuk sol üste taşınıyor", moved, R(tr)); s.Notifications.WindowsBanner = BannerMode.Windows; SettingsStore.Commit();
 
             // Görev çubuğu: gizle, yerine geç, geri getir
             var before = Work(); int barsBefore = Bars().Count(Native.IsWindowVisible);
@@ -108,7 +110,7 @@ static class Diagnostics
                 bool all = System.Windows.Forms.Screen.AllScreens.All(x => { var mi = Native.MonitorInfo(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)); return Math.Abs(mi.Monitor.B - mi.Work.B - (int)Math.Ceiling(DockWindow.Reserved * Native.Scale(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)))) <= 2; });
                 T("Her ekranda bir çubuk", a.DockCount == screens.Length && all, $"{a.DockCount} çubuk, {screens.Length} ekran"); s.Dock.AllMonitors = false; SettingsStore.Commit(); await Task.Delay(800);
             }
-            await FullscreenTest(a, T, Until);
+            if (!Covered()) await FullscreenTest(a, T, Until);
             await Extras(a, T, W, Until, dir);
             Native.Press(0x5B); await Task.Delay(1500); Native.Press(0x1B); T("Başlat menüsünden sonra çubuk gizli kalıyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 3000));
             DemoData.Save((FrameworkElement)a.FirstDock!.Content, Path.Combine(dir, "cubuk.png"));
@@ -199,7 +201,7 @@ static class Diagnostics
         if (before.Any(b => !File.Exists(b.Item2))) { W("Bilgi  masaüstünde düz renk var, uygulama denenmedi"); return; }
         try
         {
-            foreach (var id in new[] { "doga", WallpaperFeeds.Daily }) if (pick.TryGetValue(id, out var w))
+            foreach (var id in new[] { "sehir", WallpaperFeeds.Daily }) if (pick.TryGetValue(id, out var w))
             { var e = await ws.Apply(w); T("Masaüstüne uygulama: " + id, e == null && screens.All(x => Path.GetFileNameWithoutExtension(Desktop.Get(x.Id)) == w.Id), e ?? $"{screens.Count} ekran"); }
             var o = SettingsStore.Current.Wallpaper; o.PerScreen = true; var n = await ws.Next(); var now = screens.Select(x => Desktop.Get(x.Id)).ToList(); T("Her ekrana farklı resim", n == null && now.Distinct().Count() == screens.Count, n ?? ""); o.PerScreen = false;
             var back = await ws.RestoreOriginal(); T("Eski duvar kağıdına dönüş", back == null && screens.All(x => Path.GetFileName(Desktop.Get(x.Id)).StartsWith("onceki-", StringComparison.Ordinal)), back ?? "");

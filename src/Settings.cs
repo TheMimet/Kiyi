@@ -149,7 +149,9 @@ public sealed class WallpaperOptions
     public bool Auto { get; set; }
     public int Minutes { get; set; } = 1440;
     public bool PerScreen { get; set; }
-    public List<string> Categories { get; set; } = new() { "doga", "dag", "uzay" };
+    public List<string> Categories { get; set; } = new() { "sehirgece", "sehiraksam", "gunun" };
+    /// <summary>Resimlerin çoğunun geleceği kategori; boşsa hepsi eşit.</summary>
+    public string Main { get; set; } = "sehir";
     public string Folder { get; set; } = "";
 }
 
@@ -239,7 +241,7 @@ public sealed class Settings
         Start.Columns = Math.Clamp(Start.Columns, 4, 9);
         Notifications.Seconds = Clamp(Notifications.Seconds, 2, 20, 5);
         Notifications.MutedApps ??= new();
-        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= "";
+        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= ""; if (WallpaperFeeds.Find(Wallpaper.Main ?? "") == null) Wallpaper.Main = "";
         Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
         Weather.City ??= ""; if (!(Math.Abs(Weather.Lat) <= 90 && Math.Abs(Weather.Lon) <= 180)) { Weather.City = ""; Weather.Lat = Weather.Lon = 0; }
         CalendarLead = Math.Clamp(CalendarLead, 0, 120);

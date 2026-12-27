@@ -126,7 +126,7 @@ public sealed class SettingsWindow : Window
     }
 
     // ---- Duvar kağıdı ----
-    string _cat = "doga"; WallpaperSort _sort; int _pg = 1, _wallGen; string? _screen;
+    string _cat = "sehir"; WallpaperSort _sort; int _pg = 1, _wallGen; string? _screen;
 
     /// <summary>Birden çok seçilebilen etiketler.</summary>
     static WrapPanel Chips(IEnumerable<(string Id, string Name)> items, Func<string, bool> on, Action<string> click)
@@ -150,7 +150,9 @@ public sealed class SettingsWindow : Window
         Toggle(p, "Kendiliğinden değişsin", "Seçtiğin kategorilerden, son kullanılanları tekrarlamadan getirir.", () => o.Auto, v => o.Auto = v, true);
         if (o.Auto) Choice(p, "Ne sıklıkla", null, () => o.Minutes, v => o.Minutes = v, false, new[] { 15, 30, 60, 180, 1440 }.Select(m => (m, WallpaperFeeds.Interval(m))).ToArray());
         if (System.Windows.Forms.Screen.AllScreens.Length > 1 || _app.Demo) Toggle(p, "Her ekrana farklı resim", null, () => o.PerScreen, v => o.PerScreen = v);
-        if (o.Auto) Note(p, "Bu kategorilerden gelsin:");
+        if (o.Auto) Note(p, "Çoğu şundan gelsin (yeniden basınca ağırlık kalkar):");
+        if (o.Auto) p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), id => o.Main == id, id => { o.Main = o.Main == id ? "" : id; SettingsStore.Commit(); }));
+        if (o.Auto) Note(p, "Arada bunlardan da gelsin:");
         if (o.Auto) p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), o.Categories.Contains, id =>
         {
             if (!o.Categories.Remove(id)) o.Categories.Add(id); else if (o.Categories.Count == 0) o.Categories.Add(id); // en az biri seçili kalsın
@@ -159,7 +161,7 @@ public sealed class SettingsWindow : Window
 
         Head(p, "Seçki"); var body = new StackPanel(); void Show() { _pg = 1; Gallery(body, Do); }
         p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), id => id == _cat, id => { _cat = id; Show(); }));
-        Choice(p, "Sıralama", null, () => _sort, v => { _sort = v; Show(); }, false, (WallpaperSort.EnSevilen, "En sevilenler"), (WallpaperSort.BuAy, "Bu ay"), (WallpaperSort.Karisik, "Karışık"));
+        Choice(p, "Sıralama", null, () => _sort, v => { _sort = v; Show(); }, false, (WallpaperSort.EnSevilen, "En sevilenler"), (WallpaperSort.EnYeni, "En yeniler"), (WallpaperSort.BuAy, "Bu ay"), (WallpaperSort.Karisik, "Karışık"));
         List<Desktop.Screen> screens = new(); if (!_app.Demo) try { screens = Desktop.Screens(); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException) { Log.Write("ekran listesi", e); }
         if (screens.Count > 1) Choice(p, "Tıklayınca uygulanacak ekran", null, () => _screen, v => _screen = v, false, screens.Select((s, i) => ((string?)s.Id, $"{i + 1}. ekran")).Prepend((null, "Hepsi")).ToArray()); else _screen = null;
         Row(p, "Kendi klasörüm", o.Folder.Length > 0 ? o.Folder : "Bilgisayarındaki resimleri de seçkiye kat.", Ui.Button("Klasör seç", () =>

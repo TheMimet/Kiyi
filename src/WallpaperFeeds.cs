@@ -17,7 +17,7 @@ public sealed class Wallpaper
     public string Title { get; set; } = "";
 }
 
-public enum WallpaperSort { EnSevilen, BuAy, Karisik }
+public enum WallpaperSort { EnSevilen, BuAy, Karisik, EnYeni }
 
 /// <summary>Duvar kağıdı kaynakları: kategori listesi, sorgu adresleri ve yanıtların okunması. Windows gerektirmez.</summary>
 public static class WallpaperFeeds
@@ -29,9 +29,10 @@ public static class WallpaperFeeds
 
     public static readonly Category[] All =
     {
+        new("sehir", "Şehir manzarası", "cityscape +photography -\"digital art\""), new("sehirgece", "Işıklı şehir", "cityscape +\"city lights\" -\"digital art\""), new("sehiraksam", "Şehirde gün batımı", "cityscape +sunset -\"digital art\""),
         new(Daily, "Günün fotoğrafı", ""),
         new("doga", "Doğa", "nature +photography -\"digital art\""), new("dag", "Dağlar", "mountains +photography"), new("deniz", "Deniz", "sea +waves -\"digital art\""), new("orman", "Orman", "forest +mist"),
-        new("uzay", "Uzay", "space +planet"), new("sehir", "Şehir", "cityscape +lights +photography"), new("gece", "Gece", "\"night sky\" +stars"), new("sade", "Sade", "minimalism +\"simple background\""),
+        new("uzay", "Uzay", "space +planet"), new("gece", "Gece", "\"night sky\" +stars"), new("sade", "Sade", "minimalism +\"simple background\""),
         new("soyut", "Soyut", "abstract +shapes"), new("hayvan", "Hayvanlar", "wildlife"), new("araba", "Arabalar", "\"sports car\""), new("oyun", "Oyun", "\"video game landscape\""),
         new("anime", "Anime manzara", "anime +sky +clouds", "010"),
         new(Favorites, "Favorilerim", ""), new(Folder, "Kendi klasörüm", ""),
@@ -44,7 +45,7 @@ public static class WallpaperFeeds
     /// <summary>Yalnızca herkese uygun (SFW) içerik istenir: purity=100.</summary>
     public static string SearchUrl(Category c, WallpaperSort sort, int page, int minW, int minH, string seed)
     {
-        var s = sort switch { WallpaperSort.BuAy => "toplist&topRange=1M", WallpaperSort.Karisik => "random&seed=" + seed, _ => "favorites" };
+        var s = sort switch { WallpaperSort.BuAy => "toplist&topRange=1M", WallpaperSort.Karisik => "random&seed=" + seed, WallpaperSort.EnYeni => "date_added", _ => "favorites" };
         return $"https://wallhaven.cc/api/v1/search?q={Uri.EscapeDataString(c.Query + Exclude)}&categories={c.Kind}&purity=100&atleast={minW}x{minH}&ratios=landscape&order=desc&sorting={s}&page={page}";
     }
 
@@ -88,6 +89,13 @@ public static class WallpaperFeeds
 
     /// <summary>Değişim zamanı geldi mi? Günlük seçimde takvim günü değişince, diğerlerinde süre dolunca.</summary>
     public static bool Due(DateTime last, DateTime now, int minutes) => minutes >= 1440 ? now.Date != last.Date : now < last || (now - last).TotalMinutes >= minutes;
+
+    /// <summary>Kategorilerin denenme sırası: ağırlıklı kategori dörtte üç olasılıkla öne geçer, gerisi rastgele dizilir.</summary>
+    public static List<string> Order(IEnumerable<string> cats, string main, Random rnd)
+    {
+        var rest = cats.Where(c => c != main && Find(c) != null).Distinct().OrderBy(_ => rnd.Next()).ToList(); if (Find(main) == null) return rest;
+        rest.Insert(rest.Count == 0 || rnd.Next(4) < 3 ? 0 : 1, main); return rest;
+    }
 
     /// <summary>Son kullanılanlardan kaçınarak rastgele seçer; hepsi kullanılmışsa en eskiyi verir.</summary>
     public static Wallpaper? Pick(IReadOnlyList<Wallpaper> items, IReadOnlyList<string> history, Random rnd)

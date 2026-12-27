@@ -185,18 +185,20 @@ public sealed class WallpaperService
     /// <summary>Seçili kategorilerden yeni resim getirir.</summary>
     public Task<string?> Next(string? only = null) => Run(async () =>
     {
-        var cats = (only != null ? new List<string> { only } : O.Categories).Where(c => WallpaperFeeds.Find(c) != null).ToList(); if (cats.Count == 0) cats.Add("doga");
+        IEnumerable<string> cats = only != null ? new List<string> { only } : O.Categories; var main = only != null ? "" : O.Main; if (main.Length == 0 && !cats.Any(c => WallpaperFeeds.Find(c) != null)) main = "sehir";
         var screens = await Task.Run(Desktop.Screens); var set = new List<(string, string)>(); int want = O.PerScreen ? screens.Count : 1; Exception? why = null;
         for (int i = 0; i < want; i++)
         {
             Wallpaper? w = null;
             // Bir kategori boş ya da erişilemezse sıradakine geç.
-            foreach (var c in cats.OrderBy(_ => _rnd.Next()).ToList())
+            foreach (var c in WallpaperFeeds.Order(cats, main, _rnd))
             {
                 try
                 {
-                    var (items, last) = await List(c, WallpaperSort.EnSevilen, 1);
-                    if (WallpaperFeeds.IsWeb(c) && last > 1) items = (await List(c, WallpaperSort.EnSevilen, _rnd.Next(1, Math.Min(last, 8) + 1))).Items;
+                    // Yarı yarıya: kaynağa yeni eklenen, henüz görülmemiş bir resim ya da en sevilenlerden biri.
+                    bool web = WallpaperFeeds.IsWeb(c); List<Wallpaper> items = new();
+                    if (web && _rnd.Next(2) == 0) items = (await List(c, WallpaperSort.EnYeni, 1)).Items.Where(x => !State.History.Contains(x.Id)).ToList();
+                    if (items.Count == 0) { (items, var last) = await List(c, WallpaperSort.EnSevilen, 1); if (web && last > 1) items = (await List(c, WallpaperSort.EnSevilen, _rnd.Next(1, Math.Min(last, 12) + 1))).Items; }
                     w = c == WallpaperFeeds.Daily ? items.FirstOrDefault(x => !State.History.Contains(x.Id)) ?? WallpaperFeeds.Pick(items, State.History, _rnd) : WallpaperFeeds.Pick(items, State.History, _rnd);
                     if (w == null) continue;
                     var f = await Fetch(w); foreach (var s in O.PerScreen ? screens.Skip(i).Take(1) : screens) set.Add((s.Id, f)); break;
@@ -231,7 +233,7 @@ public sealed class WallpaperService
     }
     void Remember(Wallpaper w)
     {
-        State.History.Remove(w.Id); State.History.Add(w.Id); if (State.History.Count > 300) State.History.RemoveRange(0, State.History.Count - 300);
+        State.History.Remove(w.Id); State.History.Add(w.Id); if (State.History.Count > 1000) State.History.RemoveRange(0, State.History.Count - 1000);
         State.LastChange = DateTime.Now; Save(); _ = Task.Run(Clean);
     }
     /// <summary>İndirilenlerden son 40'ını ve favorileri tutar.</summary>
