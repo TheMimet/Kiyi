@@ -50,6 +50,20 @@ Eq(new Settings().Dock.Enabled, false, "çubuk varsayılan kapalı");
 var f = Path.Combine(SettingsStore.Folder, "ayarlar.json"); File.WriteAllText(f, "{bozuk"); SettingsStore.Load(); Eq(SettingsStore.Current.Dock.IconSize, 30.0, "bozuk dosya varsayılana döner"); Eq(File.Exists(f + ".bozuk"), true, "bozuk dosya saklanır");
 Directory.Delete(SettingsStore.Folder, true);
 
+// Duvar kağıdı kaynakları
+{
+    var js = """{"data":[{"id":"abc123","url":"https://wallhaven.cc/w/abc123","purity":"sfw","resolution":"3840x2160","path":"https://w.wallhaven.cc/full/ab/wallhaven-abc123.jpg","thumbs":{"large":"https://th.wallhaven.cc/lg/ab/abc123.jpg","small":"https://th.wallhaven.cc/small/ab/abc123.jpg"}},{"id":"x1","purity":"sketchy","path":"https://w.wallhaven.cc/a.jpg","thumbs":{"small":"https://th.wallhaven.cc/a.jpg"}},{"id":"../../kotu","purity":"sfw","path":"https://w.wallhaven.cc/a.jpg","thumbs":{"small":"https://th.wallhaven.cc/a.jpg"}},{"id":"y2","purity":"sfw","path":"https://kotu.example/a.jpg","thumbs":{"small":"https://th.wallhaven.cc/a.jpg"}}],"meta":{"current_page":1,"last_page":12}}""";
+    var (items, last) = WallpaperFeeds.ParseSearch(js); Eq(items.Count, 1, "uygunsuz, bozuk kimlikli ve yabancı adresli sonuç elenir"); Eq(items[0].Id, "wh-abc123", "duvar kağıdı kimliği"); Eq(last, 12, "sayfa sayısı");
+    var day = WallpaperFeeds.ParseDaily("""{"images":[{"startdate":"20261226","urlbase":"/th?id=OHR.Ornek_TR-TR123","copyright":"Örnek","copyrightlink":"javascript:void(0)"},{"startdate":"20261225","urlbase":"@kotu.example/x"}]}""");
+    Eq(day.Count, 1, "günün fotoğrafı"); Eq(day[0].Full, "https://www.bing.com/th?id=OHR.Ornek_TR-TR123_UHD.jpg", "tam boy adres"); Eq(day[0].Page, "", "web dışı bağlantı atılır");
+    var url = WallpaperFeeds.SearchUrl(WallpaperFeeds.Find("oyun")!, WallpaperSort.BuAy, 2, 1920, 1080, "s"); Eq(url.Contains("purity=100") && url.Contains("q=%22video%20game%20landscape%22%20-women%20") && url.Contains("sorting=toplist&topRange=1M") && url.EndsWith("page=2"), true, "sorgu adresi");
+    Eq(WallpaperFeeds.All.Select(c => c.Id).Distinct().Count(), WallpaperFeeds.All.Length, "kategori kimlikleri tekil");
+    Eq(WallpaperFeeds.ImageExt(new byte[] { 0xFF, 0xD8, 0xFF, 0 }), ".jpg", "jpg tanınır"); Eq(WallpaperFeeds.ImageExt("<!DOCTYPE html>"u8), null, "web sayfası resim sayılmaz");
+    var t0 = new DateTime(2026, 12, 27, 23, 50, 0); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(15), 1440), true, "günlük: gün değişince"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(5), 1440), false, "günlük: aynı gün"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(29), 30), false, "30 dk dolmadı"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(30), 30), true, "30 dk doldu"); Eq(WallpaperFeeds.Due(t0, t0.AddDays(-2), 30), true, "saat geri alınırsa takılmaz");
+    var pool = Enumerable.Range(1, 3).Select(i => new Wallpaper { Id = "w" + i }).ToList(); Eq(WallpaperFeeds.Pick(pool, new[] { "w1", "w3" }, new Random(1))!.Id, "w2", "kullanılmayanı seçer"); Eq(WallpaperFeeds.Pick(pool, new[] { "w2", "w1", "w3" }, new Random(1))!.Id, "w2", "hepsi kullanıldıysa en eskisi"); Eq(WallpaperFeeds.Pick(new List<Wallpaper>(), Array.Empty<string>(), new Random(1)), null, "boş liste");
+    var bozuk = SettingsStore.Parse("""{"Wallpaper":{"Minutes":0,"Categories":["doga","yok","doga"],"Folder":null}}""").Wallpaper; Eq(bozuk.Minutes, 5, "süre alt sınırı"); Eq(bozuk.Categories.Count, 1, "bilinmeyen kategori atılır"); Eq(bozuk.Folder, "", "boş klasör");
+}
+
 // Bildirim veritabanı: Windows'taki şemanın aynısı, WAL kipinde, yazan bağlantı açıkken okunur
 System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(NoticeDb).Assembly, (name, _, _) => name == "winsqlite3" && !OperatingSystem.IsWindows() ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
 var dbf = Path.Combine(Path.GetTempPath(), "kiyi-" + Guid.NewGuid().ToString("N") + ".db");

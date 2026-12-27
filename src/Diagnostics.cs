@@ -48,7 +48,7 @@ static class Diagnostics
             foreach (var k in new[] { s.Hotkeys.Search, s.Hotkeys.Island }) W($"Bilgi  kısayol {k}: {(a.HotkeyProblem(k) == null ? "alındı" : "başka uygulamada")}");
 
             // Sessiz bir parça çalıp medya denetimlerini uçtan uca sına
-            using (var mp = new Windows.Media.Playback.MediaPlayer())
+            if (a.Media.Connected) using (var mp = new Windows.Media.Playback.MediaPlayer())
             {
                 var wav = Path.Combine(dir, "sessiz.wav"); WriteSilence(wav, 40);
                 var item = new Windows.Media.Playback.MediaPlaybackItem(Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav)));
@@ -60,11 +60,13 @@ static class Diagnostics
                 if (Mine())
                 {
                     a.Media.Toggle(); T("Duraklat", await Until(() => Mine() && !a.Media.State!.Playing, 4000)); a.Media.Toggle(); T("Çal", await Until(() => Mine() && a.Media.State!.Playing, 4000));
-                    if (a.Media.State!.CanSeek) { a.Media.Seek(TimeSpan.FromSeconds(25)); T("İleri sar", await Until(() => a.Media.State!.Now.TotalSeconds is > 24 and < 32, 4000)); }
+                    if (a.Media.State!.CanSeek) { a.Media.Seek(TimeSpan.FromSeconds(25)); T("İleri sar", await Until(() => mp.PlaybackSession.Position.TotalSeconds is > 24 and < 33, 4000), $"oynatıcı {mp.PlaybackSession.Position.TotalSeconds:0} sn, çentik {a.Media.State!.Now.TotalSeconds:0} sn"); await Task.Delay(1000); T("Çentik yeni konumda kalıyor", a.Media.State is { } ms && Math.Abs(ms.Now.TotalSeconds - mp.PlaybackSession.Position.TotalSeconds) < 2); }
                 }
                 mp.Pause();
             }
             T("Müzik bitince çentik boşa dönüyor", await Until(() => a.Media.State?.Title != "Kıyı deneme parçası", 6000));
+
+            try { await Walls(a, T, W); } catch (Exception e) { T("Duvar kağıdı denemesi", false, e.GetType().Name + ": " + e.Message); }
 
             // Gerçek bir Windows bildirimi gönder, veritabanından geri oku.
             var seen = false; void On(Notice n) { if (n.Title == "Kıyı tanılama") seen = true; }
@@ -126,6 +128,30 @@ static class Diagnostics
         W($"BİTTİ  kalan={bad}"); a.Quit();
     }
 
+    /// <summary>Duvar kağıdı kaynakları ve masaüstüne uygulama; sonunda eski resim ve yerleşim geri konur.</summary>
+    static async Task Walls(App a, Action<string, bool, string> T, Action<string> W)
+    {
+        var ws = a.Wallpapers; var counts = new List<string>(); int empty = 0; var pick = new Dictionary<string, Wallpaper>();
+        foreach (var c in WallpaperFeeds.All.Where(c => WallpaperFeeds.IsWeb(c.Id) || c.Id == WallpaperFeeds.Daily))
+        {
+            try { var (l, _) = await ws.List(c.Id, WallpaperSort.EnSevilen, 1); counts.Add($"{c.Id}={l.Count}"); if (l.Count == 0) empty++; else pick[c.Id] = l[0]; }
+            catch (Exception e) { counts.Add($"{c.Id}: {e.GetType().Name} {e.Message}"); empty++; }
+        }
+        T("Duvar kağıdı kategorileri", empty == 0, string.Join(" ", counts));
+        if (pick.Count == 0) return; int seen = 0; foreach (var w in pick.Values) if (await WallpaperService.Preview(w) != null) seen++; T("Duvar kağıdı önizlemeleri", seen == pick.Count, $"{seen}/{pick.Count}");
+        if (Desktop.Dynamic) { W("Bilgi  Windows slayt gösterisi/Spotlight açık, masaüstüne uygulama denenmedi"); return; }
+        var screens = Desktop.Screens(); var before = screens.Select(x => (x.Id, Desktop.Get(x.Id))).ToList(); int pos = Desktop.Position();
+        if (before.Any(b => !File.Exists(b.Item2))) { W("Bilgi  masaüstünde düz renk var, uygulama denenmedi"); return; }
+        try
+        {
+            foreach (var id in new[] { "doga", WallpaperFeeds.Daily }) if (pick.TryGetValue(id, out var w))
+            { var e = await ws.Apply(w); T("Masaüstüne uygulama: " + id, e == null && screens.All(x => Path.GetFileNameWithoutExtension(Desktop.Get(x.Id)) == w.Id), e ?? $"{screens.Count} ekran"); }
+            var o = SettingsStore.Current.Wallpaper; o.PerScreen = true; var n = await ws.Next(); var now = screens.Select(x => Desktop.Get(x.Id)).ToList(); T("Her ekrana farklı resim", n == null && now.Distinct().Count() == screens.Count, n ?? ""); o.PerScreen = false;
+            var back = await ws.RestoreOriginal(); T("Eski duvar kağıdına dönüş", back == null && screens.All(x => Path.GetFileName(Desktop.Get(x.Id)).StartsWith("onceki-", StringComparison.Ordinal)), back ?? "");
+        }
+        finally { Desktop.Set(before, pos); T("Masaüstü ilk haline getirildi", before.All(b => Desktop.Get(b.Id) == b.Item2), ""); }
+    }
+
     /// <summary>--tani KLASÖR --dayan DAKİKA: rastgele ayar ve işlemlerle uzun süre zorlar.</summary>
     public static async void Soak(App a, string dir, double minutes)
     {
@@ -149,7 +175,7 @@ static class Diagnostics
                     case 7: if (a.Timer.Active) a.Timer.Cancel(); else a.Timer.Start(TimeSpan.FromSeconds(In(1, 8)), "Deneme"); break;
                     case 8: a.StartPanel.Toggle(rnd.Next(2) == 0 ? a.FirstDock : null); break;
                     case 9: a.Island.Toggle(); break;
-                    case 10: if (a.SettingsUi != null && rnd.Next(3) == 0) a.SettingsUi.Close(); else a.ShowSettings(new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel" }[rnd.Next(7)]); break;
+                    case 10: if (a.SettingsUi != null && rnd.Next(3) == 0) a.SettingsUi.Close(); else a.ShowSettings(new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel", "duvar" }[rnd.Next(8)]); break;
                     default: a.Island.Summon(IslandPages.All[rnd.Next(8)]); break;
                 }
             }

@@ -371,6 +371,7 @@ public sealed class DockWindow : OverlayWindow
     {
         var m = new ContextMenu();
         m.Items.Add(Ui.Item("Çubuk ayarları", () => _app.ShowSettings("cubuk")));
+        m.Items.Add(Ui.Item("Sonraki duvar kağıdı", _app.NextWallpaper));
         m.Items.Add(Ui.Item("Görev Yöneticisi", () => _app.Report(WindowsActions.Open("taskmgr.exe"))));
         m.Items.Add(Ui.Item("Windows ayarları", () => _app.Report(WindowsActions.Open("ms-settings:"))));
         m.Items.Add(Ui.Item("Windows görev çubuğuna dön", () => { O.Enabled = false; SettingsStore.Commit(); }));
@@ -382,7 +383,7 @@ public sealed class DockWindow : OverlayWindow
     FrameworkElement StartButton()
     {
         double sz = O.IconSize * .74;
-        var b = Ui.Button(Ui.Icon("layout-grid", sz, "Accent"), () => _app.ToggleStart(this), null, "Başlat"); b.Padding = new Thickness((O.IconSize + 6 - sz) / 2);
+        var b = Ui.Button(Ui.StartIcon(sz, O.StartIcon), () => _app.ToggleStart(this), null, "Başlat"); b.Padding = new Thickness((O.IconSize + 6 - sz) / 2);
         b.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; Native.Press(0x5B, 0x58); }; // Win+X
         b.HorizontalAlignment = EdgeH(); b.VerticalAlignment = EdgeV(); double c = (Thickness_ - O.IconSize - 6) / 2;
         b.Margin = O.Edge switch { DockEdge.Alt => new Thickness(0, 0, 4, c), DockEdge.Ust => new Thickness(0, c, 4, 0), DockEdge.Sol => new Thickness(c, 0, 0, 4), _ => new Thickness(0, 0, c, 4) };

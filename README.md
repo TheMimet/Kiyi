@@ -34,3 +34,5 @@ Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. 
 Simgeler: [Lucide](https://lucide.dev), ISC lisansı.
 
 `Kiyi.exe --tani KLASÖR` bilgisayarda kendini sınayıp `rapor.txt` yazar; `--tani KLASÖR --dayan DAKİKA` rastgele işlemlerle uzun süre zorlar.
+
+Duvar kağıtları Wallhaven (yalnızca SFW) ve Bing günün fotoğrafından gelir. Kategoriler ve sorgular `src/WallpaperFeeds.cs` içindedir.

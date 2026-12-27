@@ -15,6 +15,7 @@ public enum DockAlign { Bas, Orta, Son }
 public enum DockShape { Yuzen, TamGenislik }
 public enum StartMode { Kiyi, Windows }
 public enum BannerMode { Windows, Tasi, Gizle }
+public enum StartIcon { Windows, Vurgu, Izgara }
 public enum Corner { SolUst, OrtaUst, SagUst, SolAlt, OrtaAlt, SagAlt }
 
 public sealed class PinnedApp
@@ -93,6 +94,7 @@ public sealed class DockOptions
     public bool AllMonitors { get; set; }
     public bool ShowLabels { get; set; }
     public bool ShowStart { get; set; } = true;
+    public StartIcon StartIcon { get; set; } = StartIcon.Windows;
     public bool ShowClock { get; set; } = true;
     public bool ShowVolume { get; set; } = true;
     public bool ShowNetwork { get; set; } = true;
@@ -125,6 +127,16 @@ public sealed class NotificationOptions
     public List<string> MutedApps { get; set; } = new();
 }
 
+public sealed class WallpaperOptions
+{
+    /// <summary>Kapalıyken masaüstüne ve internete hiç dokunulmaz.</summary>
+    public bool Auto { get; set; }
+    public int Minutes { get; set; } = 1440;
+    public bool PerScreen { get; set; }
+    public List<string> Categories { get; set; } = new() { "doga", "dag", "uzay" };
+    public string Folder { get; set; } = "";
+}
+
 public sealed class HotkeyOptions
 {
     public string Search { get; set; } = "Alt+Space";
@@ -141,11 +153,12 @@ public sealed class Settings
     public StartOptions Start { get; set; } = new();
     public NotificationOptions Notifications { get; set; } = new();
     public HotkeyOptions Hotkeys { get; set; } = new();
+    public WallpaperOptions Wallpaper { get; set; } = new();
 
     /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
     public void Normalize()
     {
-        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new();
+        Look ??= new(); Island ??= new(); Dock ??= new(); Start ??= new(); Notifications ??= new(); Hotkeys ??= new(); Wallpaper ??= new();
         Look.Background = Hex(Look.Background, "#101216"); Look.Text = Hex(Look.Text, "#F4F3EF"); Look.Accent = Hex(Look.Accent, "#F2B45C");
         Look.Opacity = Clamp(Look.Opacity, .3, 1, .94);
         Look.Scale = Clamp(Look.Scale, .8, 1.5, 1);
@@ -169,6 +182,8 @@ public sealed class Settings
         Start.Columns = Math.Clamp(Start.Columns, 4, 9);
         Notifications.Seconds = Clamp(Notifications.Seconds, 2, 20, 5);
         Notifications.MutedApps ??= new();
+        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= "";
+        Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
         Hotkeys.Search ??= ""; Hotkeys.Island ??= "";
     }
 

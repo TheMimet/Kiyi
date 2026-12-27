@@ -55,6 +55,7 @@ public sealed class App : Application
     public AppCatalog Catalog { get; } = new();
     public UserData Data { get; private set; } = null!;
     public TimerService Timer { get; private set; } = null!;
+    public WallpaperService Wallpapers { get; private set; } = null!;
     public string LastPage { get; set; } = "takvim";
     public IslandWindow Island { get; private set; } = null!;
     public StartWindow StartPanel { get; private set; } = null!;
@@ -77,7 +78,7 @@ public sealed class App : Application
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/src/Styles.xaml") });
         Theme.Apply();
 
-        Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData();
+        Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData(); Wallpapers = new WallpaperService(Dispatcher);
         Notices = new NotificationService(Dispatcher) { NameOf = Catalog.NameOf };
         if (!Demo) Data.Load();
         Island = new IslandWindow(this); StartPanel = new StartWindow(this); _toast = new ToastMover();
@@ -89,7 +90,7 @@ public sealed class App : Application
         _guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; _guard.Tick += (_, _) => TaskbarController.Reassert(); _guard.Start();
 
         if (Demo) DemoData.Fill(this);
-        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); }
+        else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); Wallpapers.Start(); }
         ApplySettings();
         if (!Demo) Settle(TimeSpan.FromSeconds(6)); // açılıştaki geçici belleği geri ver
         if (!Demo && Program.DiagFolder == null && !SettingsStore.Current.FirstRunDone)
@@ -201,6 +202,7 @@ public sealed class App : Application
         var win = Shell.Windows.FirstOrDefault(w => app != null ? Logic.SameApp(app, w.AppId, w.Exe) : string.Equals(w.AppId, n.AppId, StringComparison.OrdinalIgnoreCase));
         if (win != null) Native.Activate(win.Hwnd); else if (app != null) Report(WindowsActions.Launch(app)); else Island.OpenPage("bildirim");
     }
+    public async void NextWallpaper() { if (Wallpapers.Busy) return; Report(await Wallpapers.Next()); Settle(TimeSpan.FromSeconds(5)); }
     public void TestNotice() => Island.ShowBanner("bell", "Örnek bildirim", "Yeni bildirimler burada böyle görünecek", null, SettingsStore.Current.Notifications.Seconds);
     public void Report(string? problem) { if (problem == null) return; if (SettingsStore.Current.Island.Enabled) Island.ShowBanner("info", "Kıyı", problem, null, 6); else _tray?.ShowBalloonTip(5000, "Kıyı", problem, Forms.ToolTipIcon.Warning); }
 
@@ -260,6 +262,7 @@ public sealed class App : Application
     {
         var m = new Forms.ContextMenuStrip();
         m.Items.Add("Ayarlar", null, (_, _) => ShowSettings());
+        m.Items.Add("Sonraki duvar kağıdı", null, (_, _) => NextWallpaper());
         m.Items.Add("Kıyı çubuğunu aç/kapat", null, (_, _) => { SettingsStore.Current.Dock.Enabled = !SettingsStore.Current.Dock.Enabled; SettingsStore.Commit(); });
         m.Items.Add("Çıkış", null, (_, _) => Quit());
         using var s = GetResourceStream(new Uri("pack://application:,,,/assets/kiyi.ico"))!.Stream;
@@ -271,7 +274,7 @@ public sealed class App : Application
     void Cleanup()
     {
         if (_quitting) return; _quitting = true;
-        Data.Flush(); Notices.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
+        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Shell.Stop(); _toast?.Undo(); CloseDocks(); if (!Demo) TaskbarController.Restore();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_msg != null && !Demo) { Native.DeregisterShellHookWindow(_msg.Handle); Native.RemoveClipboardFormatListener(_msg.Handle); }
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreference;

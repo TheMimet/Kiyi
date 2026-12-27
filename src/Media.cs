@@ -34,6 +34,7 @@ public sealed class MediaService
     GlobalSystemMediaTransportControlsSessionManager? _mgr;
     List<GlobalSystemMediaTransportControlsSession> _all = new(); volatile bool _relist = true;
     GlobalSystemMediaTransportControlsSession? _session;
+    (TimeSpan To, DateTime At)? _seek;
     string? _preferred; string _artKey = ""; int _gen;
 
     public MediaState? State { get; private set; }
@@ -94,6 +95,8 @@ public sealed class MediaService
             Position = t.Position - t.StartTime, Duration = t.EndTime - t.StartTime,
             Stamp = t.LastUpdatedTime.Year > 2000 ? t.LastUpdatedTime.UtcDateTime : DateTime.UtcNow
         };
+        // Bazı oynatıcılar yeni konumu birkaç saniye geç bildirir; o arada eski konuma geri sıçrama.
+        if (_seek is { } sk) { if (st.Stamp > sk.At || DateTime.UtcNow - sk.At > TimeSpan.FromSeconds(8) || st.Title != State?.Title) _seek = null; else { st.Position = sk.To; st.Stamp = sk.At; } }
         if (st.Title.Length == 0 && st.Artist.Length == 0) { State = null; Changed?.Invoke(); return; }
         var key = st.SourceId + "|" + st.Title + "|" + st.Artist;
         if (key == _artKey) st.Art = State?.Art;
@@ -123,7 +126,11 @@ public sealed class MediaService
     public void Toggle() => Do(s => s.TryTogglePlayPauseAsync());
     public void Next() => Do(s => s.TrySkipNextAsync());
     public void Prev() => Do(s => s.TrySkipPreviousAsync());
-    public void Seek(TimeSpan t) => Do(s => s.TryChangePlaybackPositionAsync(t.Ticks));
+    public void Seek(TimeSpan t)
+    {
+        var now = DateTime.UtcNow; _seek = (t, now); if (State != null) { State.Position = t; State.Stamp = now; Changed?.Invoke(); }
+        Do(s => s.TryChangePlaybackPositionAsync(t.Ticks));
+    }
     public void Choose(string source) { _preferred = source; Poke(); }
 
     public void SetDemo(MediaState s) { State = s; Sources = new() { s.SourceId }; Changed?.Invoke(); }

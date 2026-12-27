@@ -65,6 +65,17 @@ public static class Ui
         var c = new Canvas { Width = 24, Height = 24 }; c.Children.Add(p);
         return new Viewbox { Width = size, Height = size, Child = c };
     }
+    /// <summary>Başlat düğmesinin simgesi: dört pencere camı ya da ızgara.</summary>
+    public static FrameworkElement StartIcon(double size, StartIcon kind)
+    {
+        if (kind == Kiyi.StartIcon.Izgara) return Icon("layout-grid", size, "Accent");
+        var g = new GeometryGroup(); foreach (var x in new[] { 2.0, 12.6 }) foreach (var y in new[] { 2.0, 12.6 }) g.Children.Add(new RectangleGeometry(new Rect(x, y, 9.4, 9.4), .9, .9)); g.Freeze();
+        var p = new Path { Data = g };
+        if (kind == Kiyi.StartIcon.Vurgu) p.SetResourceReference(Shape.FillProperty, "AccentBrush");
+        else { var b = new LinearGradientBrush(Color.FromRgb(0x7A, 0xD7, 0xFF), Color.FromRgb(0x0A, 0x78, 0xDE), 45); b.Freeze(); p.Fill = b; }
+        var c = new Canvas { Width = 24, Height = 24 }; c.Children.Add(p);
+        return new Viewbox { Width = size, Height = size, Child = c };
+    }
     static void BindBrush(Path p, DependencyProperty dp, string brush)
     {
         // Boş bırakılırsa simge, içinde bulunduğu düğmenin yazı rengini alır.

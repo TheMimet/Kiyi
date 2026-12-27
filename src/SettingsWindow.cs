@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,7 +20,7 @@ public sealed class SettingsWindow : Window
 
     static readonly (string Id, string Title, string Icon)[] Pages =
     {
-        ("gorunum", "Görünüm", "palette"), ("centik", "Çentik", "panel-top"), ("cubuk", "Görev çubuğu", "panel-bottom"), ("baslat", "Başlat", "layout-grid"),
+        ("gorunum", "Görünüm", "palette"), ("duvar", "Duvar kağıdı", "image"), ("centik", "Çentik", "panel-top"), ("cubuk", "Görev çubuğu", "panel-bottom"), ("baslat", "Başlat", "layout-grid"),
         ("bildirim", "Bildirimler", "bell"), ("kisayol", "Kısayollar", "keyboard"), ("genel", "Genel", "settings"),
     };
 
@@ -52,7 +53,7 @@ public sealed class SettingsWindow : Window
         }
         var p = Ui.Col(0, Ui.Text(Pages.First(x => x.Id == id).Title, 24, "Text", FontWeights.SemiBold)); p.Margin = new Thickness(18, 18, 26, 26); p.MaxWidth = 700;
         ((FrameworkElement)p.Children[0]).Margin = new Thickness(0, 0, 0, 10);
-        switch (id) { case "gorunum": Look(p); break; case "centik": Island(p); break; case "cubuk": Dock(p); break; case "baslat": Start(p); break; case "bildirim": Notify(p); break; case "kisayol": Keys(p); break; default: General(p); break; }
+        switch (id) { case "gorunum": Look(p); break; case "duvar": Walls(p); break; case "centik": Island(p); break; case "cubuk": Dock(p); break; case "baslat": Start(p); break; case "bildirim": Notify(p); break; case "kisayol": Keys(p); break; default: General(p); break; }
         _page.Content = Ui.Scroll(p);
     }
     void Rebuild() => Dispatcher.BeginInvoke(() => { var y = (_page.Content as ScrollViewer)?.VerticalOffset ?? 0; Go(_id); (_page.Content as ScrollViewer)?.ScrollToVerticalOffset(y); });
@@ -122,6 +123,83 @@ public sealed class SettingsWindow : Window
         Range(p, "Animasyon hızı", null, .5, 3, .1, () => o.AnimationSpeed, v => o.AnimationSpeed = v, v => $"{v:0.0}x");
     }
 
+    // ---- Duvar kağıdı ----
+    string _cat = "doga"; WallpaperSort _sort; int _pg = 1, _wallGen; string? _screen;
+
+    /// <summary>Birden çok seçilebilen etiketler.</summary>
+    static WrapPanel Chips(IEnumerable<(string Id, string Name)> items, Func<string, bool> on, Action<string> click)
+    {
+        var w = new WrapPanel { Margin = new Thickness(-2, 4, 0, 6) }; var all = new List<(Button, string)>();
+        void Paint() { foreach (var (b, id) in all) { b.SetResourceReference(BackgroundProperty, on(id) ? "AccentBrush" : "FaintBrush"); b.SetResourceReference(ForegroundProperty, on(id) ? "OnAccentBrush" : "TextBrush"); } }
+        foreach (var (id, n) in items) { var b = Ui.Button(n, () => { click(id); Paint(); }, "Soft"); b.FontSize = 12.5; b.Margin = new Thickness(2, 2, 2, 2); all.Add((b, id)); w.Children.Add(b); }
+        Paint(); return w;
+    }
+
+    void Walls(Panel p)
+    {
+        var o = Cfg.Wallpaper; var ws = _app.Wallpapers; var state = Ui.Text("", 12.5, "Dim"); state.TextWrapping = TextWrapping.Wrap; state.Margin = new Thickness(0, 6, 0, 0);
+        async void Do(Func<Task<string?>> f) { state.Text = "Duvar kağıdı hazırlanıyor…"; var err = await f(); state.Text = err ?? "Masaüstüne uygulandı."; _app.Settle(TimeSpan.FromSeconds(8)); }
+        var next = Ui.Button("Yeni bir tane getir", () => { if (!ws.Busy) Do(() => ws.Next(o.Auto ? null : _cat)); }, "Primary");
+        var back = Ui.Button("Eski duvar kağıdıma dön", () => { if (!ws.Busy) Do(async () => { var e = await ws.RestoreOriginal(); Rebuild(); return e; }); }, "Soft"); back.Visibility = ws.HasOriginal ? Visibility.Visible : Visibility.Collapsed;
+        var row = Ui.Row(8, next, back); row.HorizontalAlignment = HorizontalAlignment.Left; p.Children.Add(row); p.Children.Add(state);
+        if (Desktop.Dynamic && !_app.Demo) Note(p, "Windows'ta slayt gösterisi ya da Spotlight açık. Buradan resim seçince o kapanır; Windows kişiselleştirme ayarlarından yeniden açabilirsin.");
+
+        Head(p, "Otomatik değişim");
+        Toggle(p, "Kendiliğinden değişsin", "Seçtiğin kategorilerden, son kullanılanları tekrarlamadan getirir.", () => o.Auto, v => o.Auto = v, true);
+        if (o.Auto) Choice(p, "Ne sıklıkla", null, () => o.Minutes, v => o.Minutes = v, false, new[] { 15, 30, 60, 180, 1440 }.Select(m => (m, WallpaperFeeds.Interval(m))).ToArray());
+        if (System.Windows.Forms.Screen.AllScreens.Length > 1 || _app.Demo) Toggle(p, "Her ekrana farklı resim", null, () => o.PerScreen, v => o.PerScreen = v);
+        if (o.Auto) Note(p, "Bu kategorilerden gelsin:");
+        if (o.Auto) p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), o.Categories.Contains, id =>
+        {
+            if (!o.Categories.Remove(id)) o.Categories.Add(id); else if (o.Categories.Count == 0) o.Categories.Add(id); // en az biri seçili kalsın
+            SettingsStore.Commit();
+        }));
+
+        Head(p, "Seçki"); var body = new StackPanel(); void Show() { _pg = 1; Gallery(body, Do); }
+        p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), id => id == _cat, id => { _cat = id; Show(); }));
+        Choice(p, "Sıralama", null, () => _sort, v => { _sort = v; Show(); }, false, (WallpaperSort.EnSevilen, "En sevilenler"), (WallpaperSort.BuAy, "Bu ay"), (WallpaperSort.Karisik, "Karışık"));
+        List<Desktop.Screen> screens = new(); if (!_app.Demo) try { screens = Desktop.Screens(); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException) { Log.Write("ekran listesi", e); }
+        if (screens.Count > 1) Choice(p, "Tıklayınca uygulanacak ekran", null, () => _screen, v => _screen = v, false, screens.Select((s, i) => ((string?)s.Id, $"{i + 1}. ekran")).Prepend((null, "Hepsi")).ToArray()); else _screen = null;
+        Row(p, "Kendi klasörüm", o.Folder.Length > 0 ? o.Folder : "Bilgisayarındaki resimleri de seçkiye kat.", Ui.Button("Klasör seç", () =>
+        {
+            var d = new Microsoft.Win32.OpenFolderDialog { Title = "Duvar kağıdı klasörü" }; if (d.ShowDialog(this) != true) return; o.Folder = d.FolderName; _cat = WallpaperFeeds.Folder; SettingsStore.Commit(); Rebuild();
+        }, "Soft"));
+        p.Children.Add(body); Gallery(body, Do);
+        Note(p, "Kaynaklar: Wallhaven (yalnızca herkese uygun içerik) ve Bing. Resimlerin hakları sahiplerine aittir, kişisel kullanım içindir. Sağ tıklayınca kaynağı açabilirsin.");
+    }
+
+    async void Gallery(StackPanel body, Action<Func<Task<string?>>> apply)
+    {
+        int gen = ++_wallGen; var ws = _app.Wallpapers; body.Children.Clear(); var wait = Ui.Text("Yükleniyor…", 13, "Dim"); wait.Margin = new Thickness(0, 14, 0, 14); body.Children.Add(wait);
+        List<Wallpaper> items; int last;
+        try { (items, last) = await ws.List(_cat, _sort, _pg); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            Log.Write("duvar kağıdı listesi", e); if (gen != _wallGen) return; body.Children.Clear();
+            var x = Ui.Empty("wifi-off", "Seçki yüklenemedi", "İnternet bağlantını kontrol edip yeniden dene."); var again = Ui.Button("Yeniden dene", () => Gallery(body, apply), "Soft"); again.HorizontalAlignment = HorizontalAlignment.Center; again.Margin = new Thickness(0, 12, 0, 12); x.Margin = new Thickness(0, 14, 0, 0); body.Children.Add(x); body.Children.Add(again); return;
+        }
+        if (gen != _wallGen) return; body.Children.Clear();
+        if (items.Count == 0) { var x = _cat == WallpaperFeeds.Favorites ? Ui.Empty("heart", "Henüz favorin yok", "Beğendiğin resmin köşesindeki kalbe bas.") : _cat == WallpaperFeeds.Folder ? Ui.Empty("folder-open", "Resim bulunamadı", "Yukarıdan içinde JPG ya da PNG olan bir klasör seç.") : Ui.Empty("image", "Bu seçimde resim yok"); x.Margin = new Thickness(0, 14, 0, 14); body.Children.Add(x); return; }
+        int per = 24; bool local = !WallpaperFeeds.IsWeb(_cat) && _cat != WallpaperFeeds.Daily; if (local) { last = (items.Count + per - 1) / per; items = items.Skip((_pg - 1) * per).Take(per).ToList(); }
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-4, 6, -4, 4) }; var load = new List<(Wallpaper, Border)>();
+        foreach (var w in items)
+        {
+            var pic = new Border { CornerRadius = new CornerRadius(9) }; pic.SetResourceReference(Border.BackgroundProperty, "FaintBrush"); pic.SizeChanged += (_, e) => { if (e.WidthChanged) pic.Height = Math.Round(e.NewSize.Width * .6); };
+            var b = Ui.Button(pic, () => { if (!ws.Busy) apply(() => ws.Apply(w, _screen)); }, null, w.Title.Length > 0 ? w.Title : "Duvar kağıdı yap"); b.Padding = new Thickness(4); b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var heart = new Button(); void Paint() { bool on = ws.IsFavorite(w); heart.Content = Ui.Icon("heart", 15, on ? "Accent" : "Text"); heart.ToolTip = on ? "Favorilerden çıkar" : "Favorilere ekle"; System.Windows.Automation.AutomationProperties.SetName(heart, (string)heart.ToolTip); }
+            heart.Click += (_, e) => { e.Handled = true; ws.ToggleFavorite(w); Paint(); }; Paint(); heart.Padding = new Thickness(6); heart.SetResourceReference(BackgroundProperty, "BgBrush"); heart.HorizontalAlignment = HorizontalAlignment.Right; heart.VerticalAlignment = VerticalAlignment.Top; heart.Margin = new Thickness(0, 10, 10, 0);
+            if (w.Page.Length > 0) { var m = new ContextMenu(); m.Items.Add(Ui.Item("Kaynak sayfasını aç", () => _app.Report(WindowsActions.Open(w.Page)))); b.ContextMenu = m; }
+            var cell = new Grid(); cell.Children.Add(b); cell.Children.Add(heart); g.Children.Add(cell); load.Add((w, pic));
+        }
+        body.Children.Add(g);
+        if (last > 1)
+        {
+            var prev = Ui.IconButton("chevron-left", "Önceki sayfa", () => { _pg--; Gallery(body, apply); }); prev.IsEnabled = _pg > 1; var nx = Ui.IconButton("chevron-right", "Sonraki sayfa", () => { _pg++; Gallery(body, apply); }); nx.IsEnabled = _pg < last;
+            var r = Ui.Row(8, prev, Ui.Text($"Sayfa {_pg}", 13, "Dim"), nx); r.HorizontalAlignment = HorizontalAlignment.Center; body.Children.Add(r);
+        }
+        await Task.WhenAll(load.Select(async x => { var s = await WallpaperService.Preview(x.Item1); if (s != null && gen == _wallGen) x.Item2.Background = new ImageBrush(s) { Stretch = Stretch.UniformToFill }; }));
+    }
+
     void Island(Panel p)
     {
         var o = Cfg.Island;
@@ -163,7 +241,9 @@ public sealed class SettingsWindow : Window
         Toggle(p, "Üstüne gelince büyüt", null, () => o.Magnify, v => o.Magnify = v, true); if (o.Magnify) Range(p, "Büyütme oranı", null, 1, 2, .05, () => o.MagnifyAmount, v => o.MagnifyAmount = v, v => $"{v:0.00}x");
         Toggle(p, "Otomatik gizle", "İmleci kenara götürünce çıkar.", () => o.AutoHide, v => o.AutoHide = v); Toggle(p, "Tüm ekranlarda göster", "Her çubuk kendi ekranındaki pencereleri gösterir.", () => o.AllMonitors, v => o.AllMonitors = v); Toggle(p, "Pencere adlarını yaz", "Yalnızca alt ve üst kenarda.", () => o.ShowLabels, v => o.ShowLabels = v);
         Head(p, "Çubukta neler olsun");
-        Toggle(p, "Başlat düğmesi", null, () => o.ShowStart, v => o.ShowStart = v); Toggle(p, "Saat ve tarih", null, () => o.ShowClock, v => o.ShowClock = v); Toggle(p, "Ses", null, () => o.ShowVolume, v => o.ShowVolume = v); Toggle(p, "Ağ", null, () => o.ShowNetwork, v => o.ShowNetwork = v);
+        Toggle(p, "Başlat düğmesi", null, () => o.ShowStart, v => o.ShowStart = v, true);
+        if (o.ShowStart) Choice(p, "Başlat simgesi", null, () => o.StartIcon, v => o.StartIcon = v, false, (StartIcon.Windows, "Mavi pencere"), (StartIcon.Vurgu, "Vurgu renginde"), (StartIcon.Izgara, "Izgara"));
+        Toggle(p, "Saat ve tarih", null, () => o.ShowClock, v => o.ShowClock = v); Toggle(p, "Ses", null, () => o.ShowVolume, v => o.ShowVolume = v); Toggle(p, "Ağ", null, () => o.ShowNetwork, v => o.ShowNetwork = v);
         Toggle(p, "Pil", null, () => o.ShowBattery, v => o.ShowBattery = v); Toggle(p, "Bildirimler", null, () => o.ShowBell, v => o.ShowBell = v); Toggle(p, "Masaüstünü göster", null, () => o.ShowDesktopButton, v => o.ShowDesktopButton = v);
         Toggle(p, "Sistem tepsisi düğmesi", "Tepsi simgelerine ulaşman için Windows görev çubuğunu 8 saniyeliğine gösterir.", () => o.ShowTrayButton, v => o.ShowTrayButton = v);
     }
@@ -233,9 +313,9 @@ public sealed class SettingsWindow : Window
         Row(p, "Varsayılana dön", "Sabitlediğin uygulamalar kalır.", Ui.Button("Sıfırla", () =>
         {
             if (MessageBox.Show(this, "Tüm görünüm ve davranış ayarları varsayılana dönsün mü?", "Kıyı", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; SettingsStore.Replace(n); Rebuild();
+            var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; n.Wallpaper.Folder = Cfg.Wallpaper.Folder; SettingsStore.Replace(n); Rebuild();
         }, "Soft"));
-        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, veri göndermez. Simgeler: Lucide (ISC lisansı).");
+        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. Duvar kağıtları Wallhaven ve Bing'den gelir; bu kaynaklara yalnızca duvar kağıdı bölümünü açınca ya da otomatik değişim açıkken bağlanır. Simgeler: Lucide (ISC lisansı).");
         var q = Ui.Button("Kıyı'dan çık", _app.Quit, "Soft"); q.HorizontalAlignment = HorizontalAlignment.Left; q.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(q);
     }
 }

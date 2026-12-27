@@ -41,6 +41,13 @@ static class DemoData
         a.Data.Data.Todos.AddRange(new[] { new TodoItem { Text = "Sunumu gözden geçir" }, new TodoItem { Text = "Faturayı öde" }, new TodoItem { Text = "Kitabı iade et", Done = true } });
         a.Data.Data.Note = "Fikirler:\n- Çentikte hava durumu\n- Çubukta müzik denetimi";
         a.Data.AddClip("https://example.com/rapor"); a.Data.AddClip("Toplantı notları: bütçe onaylandı, tarih netleşecek."); a.Data.AddClip("0212 000 00 00");
+        var walls = new List<Wallpaper>(); var dir = Path.Combine(SettingsStore.Folder, "ornek"); Directory.CreateDirectory(dir);
+        foreach (var (c1, c2, i) in new[] { ("#1B3A4B", "#E8A87C", 1), ("#0B132B", "#5BC0BE", 2), ("#2D4739", "#C9E4CA", 3), ("#3D1308", "#F4A259", 4), ("#22223B", "#9A8C98", 5), ("#023047", "#8ECAE6", 6) })
+        {
+            var v = new DrawingVisual(); using (var d = v.RenderOpen()) d.DrawRectangle(new LinearGradientBrush(Theme.C(c1), Theme.C(c2), 60), null, new Rect(0, 0, 320, 192)); var rt = new RenderTargetBitmap(320, 192, 96, 96, PixelFormats.Pbgra32); rt.Render(v);
+            var f = Path.Combine(dir, i + ".png"); var en = new PngBitmapEncoder(); en.Frames.Add(BitmapFrame.Create(rt)); using (var fs = File.Create(f)) en.Save(fs); walls.Add(new Wallpaper { Id = "ornek-" + i, Thumb = f, Full = f, Title = "Örnek " + i });
+        }
+        a.Wallpapers.SetDemo("doga", walls);
         a.Audio.SetDemo(.62);
         a.Media.SetDemo(new MediaState { Title = "Sahilde Bir Gece", Artist = "Örnek Sanatçı", SourceId = "demo", Playing = true, CanSeek = true, Position = TimeSpan.FromSeconds(83), Duration = TimeSpan.FromSeconds(214) });
     }
@@ -68,7 +75,7 @@ static class DemoData
             foreach (var e in new[] { DockEdge.Alt, DockEdge.Sol, DockEdge.Ust }) foreach (var sh in new[] { DockShape.Yuzen, DockShape.TamGenislik })
             { SettingsStore.Current.Dock.Edge = e; SettingsStore.Current.Dock.Shape = sh; SettingsStore.Commit(); await Wait(400); Save((FrameworkElement)a.FirstDock!.Content, P($"cubuk-{e}-{sh}")); }
             a.StartPanel.Toggle(null); await Wait(); Save((FrameworkElement)a.StartPanel.Content, P("baslat"));
-            foreach (var p in new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
+            foreach (var p in new[] { "gorunum", "duvar", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
         }
         catch (Exception e) { Log.Write("görüntü alma", e); File.WriteAllText(Path.Combine(dir, "hata.txt"), e.ToString()); code = 1; }
         a.Shutdown(code);
