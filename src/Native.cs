@@ -66,6 +66,7 @@ public static unsafe class Native
     [DllImport("kernel32")] public static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, uint f, StringBuilder s, ref int n);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref int n, StringBuilder s);
+    [DllImport("psapi")] public static extern bool EmptyWorkingSet(IntPtr process);
     [DllImport("kernel32")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
     [DllImport("kernel32")] public static extern bool GlobalMemoryStatusEx(ref MEMSTATUS m);
     [DllImport("gdi32")] public static extern bool DeleteObject(IntPtr h);

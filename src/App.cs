@@ -15,7 +15,7 @@ namespace Kiyi;
 
 public static class Program
 {
-    public static string? DiagFolder;
+    public static string? DiagFolder; public static double SoakMinutes;
     public static string MutexName => @"Local\Kiyi" + (Environment.GetEnvironmentVariable("KIYI_VERI") is { Length: > 0 } ? "Deneme" : "");
 
     [STAThread]
@@ -30,6 +30,7 @@ public static class Program
             DiagFolder = t + 1 < args.Length ? args[t + 1] : Path.Combine(AppContext.BaseDirectory, "tani");
             Environment.SetEnvironmentVariable("KIYI_VERI", Path.Combine(DiagFolder, "veri")); SettingsStore.Folder = Path.Combine(DiagFolder, "veri");
         }
+        int d = Array.IndexOf(args, "--dayan"); if (d >= 0 && d + 1 < args.Length) double.TryParse(args[d + 1], System.Globalization.CultureInfo.InvariantCulture, out SoakMinutes);
         bool demo = args.Contains("--demo");
         if (demo) SettingsStore.Folder = Path.Combine(Path.GetTempPath(), "kiyi-demo");
         using var one = new Mutex(true, MutexName + (demo ? "Demo" : ""), out bool first);
@@ -90,13 +91,27 @@ public sealed class App : Application
         if (Demo) DemoData.Fill(this);
         else { Catalog.Changed += SeedPins; Catalog.Load(Dispatcher); Shell.Start(); Media.Start(); Audio.Start(); Status.Start(); Notices.Start(); }
         ApplySettings();
+        if (!Demo) Settle(TimeSpan.FromSeconds(6)); // açılıştaki geçici belleği geri ver
         if (!Demo && Program.DiagFolder == null && !SettingsStore.Current.FirstRunDone)
         {
             SettingsStore.Current.FirstRunDone = true; SettingsStore.Save(); ShowSettings();
             Island.ShowBanner("rocket", "Kıyı hazır", "Açmak için imleci buraya getir", null, 7);
         }
-        if (Program.DiagFolder != null) Diagnostics.Run(this, Program.DiagFolder);
+        if (Program.DiagFolder != null) { if (Program.SoakMinutes > 0) Diagnostics.Soak(this, Program.DiagFolder, Program.SoakMinutes); else Diagnostics.Run(this, Program.DiagFolder); }
         if (ShotFolder != null) DemoData.Shoot(this, ShotFolder);
+    }
+
+    /// <summary>Yoğun bir işten bir süre sonra kullanılmayan belleği Windows'a geri verir.</summary>
+    public void Settle(TimeSpan after)
+    {
+        _settle ??= NewSettle(); _settle.Stop(); _settle.Interval = after; _settle.Start();
+    }
+    DispatcherTimer? _settle;
+    static DispatcherTimer NewSettle()
+    {
+        var t = new DispatcherTimer(DispatcherPriority.ApplicationIdle);
+        t.Tick += (_, _) => { t.Stop(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); Native.EmptyWorkingSet(new IntPtr(-1)); };
+        return t;
     }
 
     // ---- Ayarların uygulanması ----
@@ -130,6 +145,7 @@ public sealed class App : Application
     public void SyncDocks() { foreach (var d in _docks) d.Build(); }
     public double TopDockHeight(IntPtr mon) => SettingsStore.Current.Dock is { Enabled: true, Edge: DockEdge.Ust, AutoHide: false } && _docks.Any(d => d.Monitor == mon) ? DockWindow.Reserved : 0;
     public DockWindow? FirstDock => _docks.FirstOrDefault();
+    public int DockCount => _docks.Count;
 
     void OnDisplay(object? s, EventArgs e) => Dispatcher.BeginInvoke(() => { CloseDocks(); ApplySettings(); });
     void OnPreference(object? s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
@@ -170,7 +186,7 @@ public sealed class App : Application
     public void ShowSettings() => ShowSettings(null);
     public void ShowSettings(string? page)
     {
-        if (_settings == null) { _settings = new SettingsWindow(this); _settings.Closed += (_, _) => _settings = null; _settings.Go(page ?? "gorunum"); _settings.Show(); }
+        if (_settings == null) { _settings = new SettingsWindow(this); _settings.Closed += (_, _) => { _settings = null; Settle(TimeSpan.FromSeconds(5)); }; _settings.Go(page ?? "gorunum"); _settings.Show(); }
         else if (page != null) _settings.Go(page);
         if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
         _settings.Activate();

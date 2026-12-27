@@ -47,6 +47,25 @@ static class Diagnostics
             W($"Bilgi  ağ={a.Status.Net} pil={a.Status.HasBattery} bellek=%{a.Status.Ram * 100:0} koyu={WindowsActions.DarkMode} vurgu={(WindowsActions.AccentColor() != null)}");
             foreach (var k in new[] { s.Hotkeys.Search, s.Hotkeys.Island }) W($"Bilgi  kısayol {k}: {(a.HotkeyProblem(k) == null ? "alındı" : "başka uygulamada")}");
 
+            // Sessiz bir parça çalıp medya denetimlerini uçtan uca sına
+            using (var mp = new Windows.Media.Playback.MediaPlayer())
+            {
+                var wav = Path.Combine(dir, "sessiz.wav"); WriteSilence(wav, 40);
+                var item = new Windows.Media.Playback.MediaPlaybackItem(Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav)));
+                var pr = item.GetDisplayProperties(); pr.Type = Windows.Media.MediaPlaybackType.Music; pr.MusicProperties.Title = "Kıyı deneme parçası"; pr.MusicProperties.Artist = "Kıyı"; item.ApplyDisplayProperties(pr);
+                sw.Restart(); mp.Source = item; mp.Play(); bool Mine() => a.Media.State?.Title == "Kıyı deneme parçası";
+                await Until(() => a.Media.Sources.Count > 0, 6000);
+                foreach (var src in a.Media.Sources.ToList()) { if (Mine()) break; a.Media.Choose(src); await Until(Mine, 1500); }
+                T("Müzik çentikte görünüyor", Mine() && a.Media.State!.Playing, $"{sw.ElapsedMilliseconds} ms, süre {a.Media.State?.Duration.TotalSeconds:0} sn");
+                if (Mine())
+                {
+                    a.Media.Toggle(); T("Duraklat", await Until(() => Mine() && !a.Media.State!.Playing, 4000)); a.Media.Toggle(); T("Çal", await Until(() => Mine() && a.Media.State!.Playing, 4000));
+                    if (a.Media.State!.CanSeek) { a.Media.Seek(TimeSpan.FromSeconds(25)); T("İleri sar", await Until(() => a.Media.State!.Now.TotalSeconds is > 24 and < 32, 4000)); }
+                }
+                mp.Pause();
+            }
+            T("Müzik bitince çentik boşa dönüyor", await Until(() => a.Media.State?.Title != "Kıyı deneme parçası", 6000));
+
             // Gerçek bir Windows bildirimi gönder, veritabanından geri oku.
             var seen = false; void On(Notice n) { if (n.Title == "Kıyı tanılama") seen = true; }
             a.Notices.Arrived += On; sw.Restart(); var err = SendToast();
@@ -69,6 +88,13 @@ static class Diagnostics
             int want = (int)Math.Ceiling(DockWindow.Reserved * Native.Scale(Native.PrimaryMonitor()));
             T("Çalışma alanı çubuk kadar daralıyor", Math.Abs(mon.B - during.B - want) <= 2, $"önce {R(before)}, şimdi {R(during)}, beklenen pay {want}");
             foreach (var e in new[] { DockEdge.Ust, DockEdge.Sol, DockEdge.Sag, DockEdge.Alt }) { s.Dock.Edge = e; SettingsStore.Commit(); await Task.Delay(900); var w = Work(); int gap = e switch { DockEdge.Ust => w.T - mon.T, DockEdge.Sol => w.L - mon.L, DockEdge.Sag => mon.R - w.R, _ => mon.B - w.B }; T($"Kenar {e}", Math.Abs(gap - want) <= 2, $"pay {gap}"); }
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            if (screens.Length > 1)
+            {
+                s.Dock.AllMonitors = true; SettingsStore.Commit(); await Task.Delay(1500);
+                bool all = System.Windows.Forms.Screen.AllScreens.All(x => { var mi = Native.MonitorInfo(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)); return Math.Abs(mi.Monitor.B - mi.Work.B - (int)Math.Ceiling(DockWindow.Reserved * Native.Scale(Native.MonitorFromPoint(new Native.POINT { X = x.Bounds.X + 5, Y = x.Bounds.Y + 5 }, 2)))) <= 2; });
+                T("Her ekranda bir çubuk", a.DockCount == screens.Length && all, $"{a.DockCount} çubuk, {screens.Length} ekran"); s.Dock.AllMonitors = false; SettingsStore.Commit(); await Task.Delay(800);
+            }
             Native.Press(0x5B); await Task.Delay(1500); Native.Press(0x1B); T("Başlat menüsünden sonra çubuk gizli kalıyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 3000));
             DemoData.Save((FrameworkElement)a.FirstDock!.Content, Path.Combine(dir, "cubuk.png"));
             TaskbarController.Peek(TimeSpan.FromSeconds(3)); T("Tepsi düğmesi çubuğu gösteriyor", await Until(() => Bars().Any(Native.IsWindowVisible), 1500)); T("ve yeniden gizliyor", await Until(() => !Bars().Any(Native.IsWindowVisible), 5000));
@@ -85,6 +111,7 @@ static class Diagnostics
             T("Tekrarlı kullanımda sızıntı yok", g2 - gdi < 40 && u2 - user < 40 && me.HandleCount - hnd < 200, $"GDI {gdi}->{g2}, USER {user}->{u2}, tutamaç {hnd}->{me.HandleCount}");
 
             // Boşta tüketim
+            W($"Bilgi  yoğun kullanım sonrası bellek: özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB, yönetilen {GC.GetTotalMemory(false) >> 20} MB"); a.Settle(TimeSpan.FromSeconds(2));
             await Task.Delay(7000); me.Refresh(); var c0 = me.TotalProcessorTime; sw.Restart(); await Task.Delay(20000); me.Refresh();
             double cpu = (me.TotalProcessorTime - c0).TotalMilliseconds / sw.ElapsedMilliseconds * 100;
             T("Boşta işlemci (tek çekirdek)", cpu < 3, $"%{cpu:0.00}"); T("Bellek", me.PrivateMemorySize64 < 260L << 20, $"özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB");
@@ -97,6 +124,47 @@ static class Diagnostics
         TaskbarController.Restore();
         W(File.Exists(Log.Path_) ? "--- kiyi.log\n" + File.ReadAllText(Log.Path_) : "kiyi.log yok (hata kaydedilmedi)");
         W($"BİTTİ  kalan={bad}"); a.Quit();
+    }
+
+    /// <summary>--tani KLASÖR --dayan DAKİKA: rastgele ayar ve işlemlerle uzun süre zorlar.</summary>
+    public static async void Soak(App a, string dir, double minutes)
+    {
+        Directory.CreateDirectory(dir); var file = Path.Combine(dir, "dayan.txt"); File.WriteAllText(file, ""); var rnd = new Random(7); var me = Process.GetCurrentProcess(); var end = DateTime.UtcNow.AddMinutes(minutes); var next = DateTime.UtcNow; int n = 0;
+        T Pick<T>() where T : struct, Enum { var v = Enum.GetValues<T>(); return v[rnd.Next(v.Length)]; }
+        double In(double lo, double hi) => lo + rnd.NextDouble() * (hi - lo);
+        while (DateTime.UtcNow < end)
+        {
+            var s = SettingsStore.Current; n++;
+            try
+            {
+                switch (rnd.Next(12))
+                {
+                    case 0: s.Dock.Edge = Pick<DockEdge>(); s.Dock.Shape = Pick<DockShape>(); s.Dock.Align = Pick<DockAlign>(); s.Dock.ShowLabels = rnd.Next(2) == 0; SettingsStore.Commit(); break;
+                    case 1: s.Dock.IconSize = In(10, 80); s.Dock.Padding = In(0, 30); s.Dock.Gap = In(0, 50); s.Look.Scale = In(.5, 2); SettingsStore.Commit(); break;
+                    case 2: s.Island.Style = Pick<IslandStyle>(); s.Island.Idle = Pick<IdleContent>(); s.Island.Width = In(50, 500); s.Island.Height = In(10, 80); s.Island.Offset = In(-120, 120); SettingsStore.Commit(); break;
+                    case 3: var t = Theme.Presets[rnd.Next(Theme.Presets.Length)]; s.Look.Background = t.Background; s.Look.Text = t.Text; s.Look.Accent = t.Accent; s.Look.Opacity = In(0, 1.2); SettingsStore.Commit(); break;
+                    case 4: s.Dock.Enabled = !s.Dock.Enabled; SettingsStore.Commit(); break;
+                    case 5: a.Notices.Add(new[] { new Notice(n, "deneme" + rnd.Next(5), "Deneme", "Başlık " + n, new string('x', rnd.Next(400)), DateTime.Now, null) }, true); break;
+                    case 6: a.Data.AddClip(new string('a', rnd.Next(1, 5000)) + n); break;
+                    case 7: if (a.Timer.Active) a.Timer.Cancel(); else a.Timer.Start(TimeSpan.FromSeconds(In(1, 8)), "Deneme"); break;
+                    case 8: a.StartPanel.Toggle(rnd.Next(2) == 0 ? a.FirstDock : null); break;
+                    case 9: a.Island.Toggle(); break;
+                    case 10: if (a.SettingsUi != null && rnd.Next(3) == 0) a.SettingsUi.Close(); else a.ShowSettings(new[] { "gorunum", "centik", "cubuk", "baslat", "bildirim", "kisayol", "genel" }[rnd.Next(7)]); break;
+                    default: a.Island.Summon(IslandPages.All[rnd.Next(8)]); break;
+                }
+            }
+            catch (Exception e) { Log.Write("dayanıklılık", e); }
+            await Task.Delay(rnd.Next(30, 260));
+            if (DateTime.UtcNow < next) continue; next = DateTime.UtcNow.AddSeconds(20); GC.Collect(); me.Refresh();
+            File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss} işlem={n} yönetilen={GC.GetTotalMemory(true) >> 10}KB çalışma={me.WorkingSet64 >> 20}MB GDI={GetGuiResources(me.Handle, 0)} USER={GetGuiResources(me.Handle, 1)} tutamaç={me.HandleCount} pencere={a.Windows.Count}\n");
+        }
+        File.AppendAllText(file, "BİTTİ\n"); a.Quit();
+    }
+
+    static void WriteSilence(string path, int seconds)
+    {
+        int n = 8000 * 2 * seconds; using var w = new BinaryWriter(File.Create(path));
+        w.Write("RIFF"u8); w.Write(36 + n); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(n); w.Write(new byte[n]);
     }
 
     static string? SendToast()
