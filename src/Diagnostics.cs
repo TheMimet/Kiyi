@@ -129,9 +129,9 @@ static class Diagnostics
 
             // Boşta tüketim
             W($"Bilgi  yoğun kullanım sonrası bellek: özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB, yönetilen {GC.GetTotalMemory(false) >> 20} MB"); a.Settle(TimeSpan.FromSeconds(2));
-            await Task.Delay(7000); me.Refresh(); var c0 = me.TotalProcessorTime; sw.Restart(); await Task.Delay(20000); me.Refresh();
+            await Task.Delay(7000); me.Refresh(); var c0 = me.TotalProcessorTime; sw.Restart(); int moves = 0; var at = System.Windows.Forms.Cursor.Position; for (int i = 0; i < 40; i++) { await Task.Delay(500); var q = System.Windows.Forms.Cursor.Position; if (q != at) { moves++; at = q; } } me.Refresh();
             double cpu = (me.TotalProcessorTime - c0).TotalMilliseconds / sw.ElapsedMilliseconds * 100;
-            T("Boşta işlemci (tek çekirdek)", cpu < 3, $"%{cpu:0.00}"); T("Bellek", me.PrivateMemorySize64 < 260L << 20, $"özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB");
+            T("Boşta işlemci (tek çekirdek)", cpu < 3 || moves > 2 && cpu < 15, $"%{cpu:0.00}{(moves > 2 ? ", fare kullanıldığı için boşta sayılmaz" : "")}"); T("Bellek", me.PrivateMemorySize64 < 260L << 20, $"özel {me.PrivateMemorySize64 >> 20} MB, çalışma kümesi {me.WorkingSet64 >> 20} MB");
 
             sw.Restart(); s.Dock.Enabled = false; SettingsStore.Commit();
             T("Windows çubuğu geri geliyor", await Until(() => Bars().Count(Native.IsWindowVisible) >= barsBefore, 4000), $"{sw.ElapsedMilliseconds} ms"); await Task.Delay(1500);
