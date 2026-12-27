@@ -35,7 +35,7 @@ Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`
 ## Veriler
 Her şey `%LOCALAPPDATA%\Kiyi` klasöründe. Pano geçmişi yalnızca bellekte. İnternete şu durumlarda çıkılır: "web'de ara" seçilince, duvar kağıdı seçkisi kullanılınca (Wallhaven, Bing), hava durumu için şehir seçilince (Open-Meteo) ve şarkı sözü açılınca (LRCLIB; şarkının adı ve sanatçısı gönderilir). Son ikisi kapalı başlar.
 
-Yeni sürüm, çalışan klasörün yanına `Kiyi-X.Y.Z` adıyla kopyalanır; kopyalama bitince içine boş bir `hazir` dosyası konur. Kıyı bunu bir dakika içinde görür ve Ayarlar > Genel'de geçiş düğmesi gösterir.
+Yeni sürüm, çalışan klasörün yanına `Kiyi-X.Y.Z` adıyla kopyalanır; kopyalama bitince içine boş bir `hazir` dosyası konur. Kıyı bunu bir dakika içinde görür ve Ayarlar > Genel'de geçiş düğmesi gösterir. `Kiyi.exe --gec` açılıştan 3 saniye sonra kendiliğinden geçer.
 
 Sistem tepsisi: [ManagedShell](https://github.com/cairoshell/ManagedShell), Apache 2.0. Simgeler: [Lucide](https://lucide.dev), ISC lisansı.
 

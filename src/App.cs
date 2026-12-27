@@ -115,6 +115,7 @@ public sealed class App : Application
         }
         if (Program.DiagFolder != null) { if (Program.SoakMinutes > 0) Diagnostics.Soak(this, Program.DiagFolder, Program.SoakMinutes); else Diagnostics.Run(this, Program.DiagFolder); }
         if (ShotFolder != null) DemoData.Shoot(this, ShotFolder);
+        if (Environment.GetCommandLineArgs().Contains("--gec")) { var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; t.Tick += (_, _) => { t.Stop(); Updates.Check(); if (Updates.Switch() is { } bad) Log.Write("--gec: " + bad); }; t.Start(); }
     }
 
     /// <summary>Yoğun bir işten bir süre sonra kullanılmayan belleği Windows'a geri verir.</summary>
