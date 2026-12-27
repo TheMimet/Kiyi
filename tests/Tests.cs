@@ -60,6 +60,8 @@ Directory.Delete(SettingsStore.Folder, true);
     var rn = new Random(5); int lead = Enumerable.Range(0, 2000).Count(_ => WallpaperFeeds.Order(new[] { "doga", "dag", "sehir" }, "sehir", rn)[0] == "sehir"); Eq(lead is > 1400 and < 1600, true, "ağırlıklı kategori dörtte üç");
     Eq(WallpaperFeeds.Order(new[] { "yok" }, "sehir", rn).Single(), "sehir", "tek kategori ağırlıklı"); Eq(string.Join(",", WallpaperFeeds.Order(new[] { "doga" }, "", rn)), "doga", "ağırlık yoksa listedekiler");
     Eq(WallpaperFeeds.SearchUrl(WallpaperFeeds.Find("sehir")!, WallpaperSort.EnYeni, 1, 1920, 1080, "s").Contains("sorting=date_added"), true, "en yeniler sırası");
+    var hr = TimeSpan.FromHours(1); Eq(Logic.Crashed(unchecked((int)0xE0434352), hr) && Logic.Crashed(unchecked((int)0xC0000005), hr), true, "çöküş tanınır");
+    Eq(Logic.Crashed(1, hr) || Logic.Crashed(-1, hr) || Logic.Crashed(0, hr) || Logic.Crashed(unchecked((int)0xC0000005), TimeSpan.FromSeconds(20)), false, "kapatma ve açılış çöküşü yeniden açmaz");
     Eq(WallpaperFeeds.All.Select(c => c.Id).Distinct().Count(), WallpaperFeeds.All.Length, "kategori kimlikleri tekil");
     Eq(WallpaperFeeds.ImageExt(new byte[] { 0xFF, 0xD8, 0xFF, 0 }), ".jpg", "jpg tanınır"); Eq(WallpaperFeeds.ImageExt("<!DOCTYPE html>"u8), null, "web sayfası resim sayılmaz");
     var t0 = new DateTime(2026, 12, 27, 23, 50, 0); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(15), 1440), true, "günlük: gün değişince"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(5), 1440), false, "günlük: aynı gün"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(29), 30), false, "30 dk dolmadı"); Eq(WallpaperFeeds.Due(t0, t0.AddMinutes(30), 30), true, "30 dk doldu"); Eq(WallpaperFeeds.Due(t0, t0.AddDays(-2), 30), true, "saat geri alınırsa takılmaz");

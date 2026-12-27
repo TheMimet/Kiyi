@@ -40,9 +40,9 @@ public sealed class Updater
         if (Ready == null || !File.Exists(_exe)) return "Yeni sürüm bulunamadı.";
         try
         {
-            bool auto = WindowsActions.Autostart; _app.Data.Flush();
+            bool auto = WindowsActions.Autostart, menu = WindowsActions.StartMenu; _app.Data.Flush();
             using var p = Process.Start(new ProcessStartInfo(_exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(_exe)!, ArgumentList = { "--yerine", Environment.ProcessId.ToString() } });
-            if (p == null) return "Yeni sürüm açılamadı."; if (auto) WindowsActions.AutostartAt(_exe);
+            if (p == null) return "Yeni sürüm açılamadı."; if (auto) WindowsActions.AutostartAt(_exe); if (menu) WindowsActions.StartMenuAt(_exe);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("sürüm geçişi", e); return "Yeni sürüm açılamadı: " + e.Message; }
         _app.Dispatcher.BeginInvoke(_app.Quit); return null;

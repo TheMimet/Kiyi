@@ -2,15 +2,35 @@
 
 Windows 10 (2004+) ve 11 için çentik, görev çubuğu, Başlat paneli ve bildirim özelleştirme uygulaması. PixelPerch ve Aya Notch'tan esinlenildi, kodları kullanılmadı.
 
+![Çentikte müzik](docs/centik-muzik.png)
+
+| | |
+|---|---|
+| ![Takvim](docs/centik-takvim.png) | ![Hava durumu](docs/centik-hava.png) |
+| ![Sistem](docs/centik-sistem.png) | ![Başlat](docs/baslat.png) |
+
+![Görev çubuğu](docs/cubuk.png)
+
+Görüntülerdeki içerik örnektir.
+
+## Özellikler
+- **Çentik:** müzik ve eşzamanlı söz, bildirimler, takvim ve hatırlatıcılar, notlar, zamanlayıcı, pano, dosya rafı, denetimler, hava durumu, sistem ölçümü
+- **Görev çubuğu:** dört kenar, yüzen ya da tam boy, canlı pencere önizlemesi, okunmamış sayısı, sistem tepsisi, otomatik gizleme, tam ekranda kaybolma
+- **Başlat:** uygulama ve dosya arama, hesap makinesi, sabitlenenler, isteğe bağlı Windows tuşu
+- **Duvar kağıdı:** kategorili seçki, belli aralıkla kendiliğinden değişme, renkleri duvar kağıdından alma
+- **Masaüstü araçları:** saat, hava, müzik, not
+
 ## Kullanım
-Klasörü istediğin yere çıkar ve içindeki `Kiyi.exe` dosyasını çalıştır (dosyalar bir arada kalmalı). İlk açılışta ayarlar gelir. Çentik açık, Kıyı çubuğu kapalı başlar.
+[Son sürümü](../../releases/latest) indir. Klasörü istediğin yere çıkar ve içindeki `Kiyi.exe` dosyasını çalıştır (dosyalar bir arada kalmalı). Dosya imzalı olmadığı için Windows ilk açılışta uyarabilir. İlk açılışta ayarlar gelir. Çentik açık, Kıyı çubuğu kapalı başlar.
 
 | Kısayol | İş |
 |---|---|
 | Alt+Space | Başlat ve arama |
 | Ctrl+Shift+Space | Çentiği aç/kapat |
 
-Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`
+Windows görev çubuğu bir nedenle gizli kalırsa: `Kiyi.exe --geri-al`. Başlat menüsü kısayolu: `--kur`; kısayolu ve açılış kaydını silmek: `--kaldir`.
+
+Kıyı çubuğu açıkken uygulama çökerse gözcü süreç Windows'un çubuğunu geri getirir ve Kıyı'yı yeniden açar.
 
 ## Derleme
 .NET 10 SDK gerekir.

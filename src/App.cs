@@ -23,6 +23,8 @@ public static class Program
     {
         if (args.Length == 2 && args[0] == "--gozcu" && int.TryParse(args[1], out var pid)) { TaskbarController.RunWatchdog(pid); return 0; }
         if (args.Contains("--geri-al")) { TaskbarController.Restore(true); return 0; }
+        if (args.Contains("--kur")) return WindowsActions.StartMenuAt(Environment.ProcessPath!) ? 0 : 1;
+        if (args.Contains("--kaldir")) { WindowsActions.Autostart = false; WindowsActions.StartMenu = false; TaskbarController.Restore(true); return 0; }
         int t = Array.IndexOf(args, "--tani");
         if (t >= 0)
         {

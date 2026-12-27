@@ -214,13 +214,17 @@ public static class TaskbarController
     /// <summary>Ayrı süreç: ana uygulama nasıl kapanırsa kapansın görev çubuğunu geri getirir.</summary>
     public static void RunWatchdog(int pid)
     {
-        try { using var p = Process.GetProcessById(pid); p.WaitForExit(); }
-        catch (ArgumentException) { }
+        bool crashed = false;
+        // SafeHandle süreç yaşarken alınmazsa çıkış kodu sonradan okunamaz.
+        try { using var p = Process.GetProcessById(pid); _ = p.SafeHandle; var born = p.StartTime; p.WaitForExit(); crashed = Logic.Crashed(p.ExitCode, DateTime.Now - born); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         // Bu arada yeni bir kopya açıldıysa çubuğu o yönetir; durum dosyasını elinden alma.
         if (Mutex.TryOpenExisting(Program.MutexName, out var m)) { m.Dispose(); return; }
         Restore();
         // Çöken kopya tepsi simgelerini tutuyorduysa uygulamalar onları Gezgin'e yeniden versin.
         if (SettingsStore.ReadJson<Settings>(Path.Combine(SettingsStore.Folder, "ayarlar.json"))?.Dock?.TrayIcons == true) SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), default, default);
+        if (!crashed || Environment.GetEnvironmentVariable("KIYI_VERI") is { Length: > 0 }) return;
+        Log.Write("Kıyı çöktü, yeniden açılıyor"); try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false })?.Dispose(); } catch (System.ComponentModel.Win32Exception e) { Log.Write("yeniden açılamadı", e); }
     }
 }
 

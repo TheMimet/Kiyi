@@ -1,0 +1,15 @@
+KIYI 1.0
+
+Açmak: Bu klasörü kalıcı bir yere koy ve Kiyi.exe'yi çalıştır. Dosyalar bir arada kalmalı.
+Ayarlar: Sistem tepsisindeki Kıyı simgesine çift tıkla ya da Kiyi.exe'yi yeniden çalıştır.
+
+Alt+Space           Başlat ve arama
+Ctrl+Shift+Space    Çentiği aç/kapat
+
+Windows görev çubuğu bir nedenle gizli kalırsa:  Kiyi.exe --geri-al
+Başlat menüsüne eklemek için:                    Kiyi.exe --kur
+Kaldırmak: Kıyı'dan çık, Kiyi.exe --kaldir çalıştır, sonra bu klasörü sil.
+Ayarların ve notların %LOCALAPPDATA%\Kiyi klasöründedir; onları da istemiyorsan o klasörü de sil.
+
+Duvar kağıtları Wallhaven ve Bing'den, hava durumu Open-Meteo.com'dan (CC BY 4.0), şarkı sözleri LRCLIB'den gelir.
+Kullanılan açık kaynak bileşenlerin lisansları LISANSLAR.txt içindedir.

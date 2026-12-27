@@ -6,7 +6,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;publish/**</DefaultItemExcludes>
     <RootNamespace>Kiyi</RootNamespace>
     <AssemblyName>Kiyi</AssemblyName>
-    <Version>0.5.1</Version>
+    <Version>1.0.0</Version>
     <!-- Klasör olarak yayınlanır: tek dosya paketinde kitaplıklar belleğe açılıp fazladan yer kaplıyordu. -->
     <SelfContained>true</SelfContained>
     <Nullable>enable</Nullable>
@@ -32,6 +32,8 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <Compile Include="src/**/*.cs" />
     <Resource Include="assets/kiyi.ico" />
+    <None Include="assets/LISANSLAR.txt" Link="LISANSLAR.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets/OKU.txt" Link="OKU.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Sistem tepsisi simgeleri. Apache 2.0, https://github.com/cairoshell/ManagedShell -->
   <ItemGroup><PackageReference Include="ManagedShell" Version="0.0.379" /></ItemGroup>

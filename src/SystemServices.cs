@@ -254,6 +254,22 @@ public static class WindowsActions
         return k?.GetValue("AccentColor") is int abgr ? $"#{abgr & 0xFF:X2}{(abgr >> 8) & 0xFF:X2}{(abgr >> 16) & 0xFF:X2}" : null;
     }
 
+    static string LinkFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Kıyı.lnk");
+    /// <summary>Windows'un Başlat menüsündeki Kıyı kısayolu.</summary>
+    public static bool StartMenu
+    {
+        get => System.IO.File.Exists(LinkFile);
+        set { if (value) StartMenuAt(Environment.ProcessPath!); else try { System.IO.File.Delete(LinkFile); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { Log.Write("kısayol silinemedi", e); } }
+    }
+    public static bool StartMenuAt(string exe)
+    {
+        try
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!; dynamic l = shell.CreateShortcut(LinkFile);
+            l.TargetPath = exe; l.WorkingDirectory = System.IO.Path.GetDirectoryName(exe); l.IconLocation = exe + ",0"; l.Description = "Kıyı"; l.Save(); return true;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.IO.IOException or UnauthorizedAccessException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { Log.Write("kısayol oluşturulamadı", e); return false; }
+    }
     public static void AutostartAt(string exe) { using var k = Registry.CurrentUser.CreateSubKey(RunKey); k.SetValue("Kiyi", $"\"{exe}\""); }
     public static bool Autostart
     {

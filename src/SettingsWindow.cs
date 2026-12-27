@@ -362,6 +362,7 @@ public sealed class SettingsWindow : Window
     {
         if (_app.Updates.Ready is { } nv) { Row(p, $"Kıyı {nv} hazır", "Ayarların ve notların aynen kalır. Kıyı birkaç saniyeliğine kapanıp yeni sürümle açılır.", Ui.Button("Yeni sürüme geç", () => _app.Report(_app.Updates.Switch()), "Primary")); }
         Toggle(p, "Windows ile başlat", null, () => WindowsActions.Autostart, v => WindowsActions.Autostart = v);
+        Toggle(p, "Windows'un Başlat menüsünde göster", "Çıktıktan sonra Kıyı'yı oradan yeniden açabilirsin.", () => WindowsActions.StartMenu, v => WindowsActions.StartMenu = v);
         Head(p, "Ayarlarını taşı");
         var ex = Ui.Button("Dışa aktar", () =>
         {
