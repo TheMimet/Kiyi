@@ -39,7 +39,11 @@ VIAddVersionKey LegalCopyright "github.com/TheMimet/Kiyi"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Turkish"
 
-; Açık Kıyı kendi menüsünden kapatılır: zorla kapatmak kaydedilmemiş notu götürebilir.
+; Açık Kıyı zorla kapatılmaz, kendini kapatması istenir: kaydedilmemiş not gitmesin.
+; 1.0.0 bu isteği tanımaz; onu kullanıcı kapatır.
+Var KAPATTIK ; açık Kıyı'yı kurulum kapattıysa 1
+Var OLMADI
+
 !macro KAPANSIN un
 Function ${un}Kapansin
   ${Do}
@@ -48,6 +52,23 @@ Function ${un}Kapansin
       ${ExitDo}
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r0)'
+    System::Call 'kernel32::OpenEventW(i 2, i 0, w "Local\KiyiKapat") p .r0'
+    ${If} $0 <> 0
+      System::Call 'kernel32::SetEvent(p r0)'
+      System::Call 'kernel32::CloseHandle(p r0)'
+      StrCpy $KAPATTIK 1
+      ${For} $1 1 80
+        Sleep 250
+        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Kiyi") p .r0'
+        ${If} $0 = 0
+          ${ExitFor}
+        ${EndIf}
+        System::Call 'kernel32::CloseHandle(p r0)'
+      ${Next}
+      ${If} $0 = 0
+        ${ExitDo}
+      ${EndIf}
+    ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "Kıyı şu anda açık.$\r$\n$\r$\nSaatin yanındaki Kıyı simgesine sağ tıkla, Çıkış'ı seç, sonra Yeniden Dene'ye bas." /SD IDCANCEL IDRETRY +3
       SetErrorLevel 2
       Quit
@@ -69,7 +90,25 @@ FunctionEnd
 !insertmacro KAPANSIN ""
 !insertmacro KAPANSIN "un."
 
+; Hazırlanan dosyayı yerine koyar. Virüs tarayıcısı gibi kısa süre tutan bir program olursa bekler.
+Function Tasi
+  Pop $R0
+  ${For} $R1 1 40
+    ClearErrors
+    Delete "$INSTDIR\$R0"
+    ${IfNot} ${Errors}
+      Rename "$INSTDIR-yeni\$R0" "$INSTDIR\$R0"
+      ${IfNot} ${Errors}
+        Return
+      ${EndIf}
+    ${EndIf}
+    Sleep 250
+  ${Next}
+  StrCpy $OLMADI 1
+FunctionEnd
+
 Function .onInit
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Kiyi" ; klasör bütünüyle Kıyı'nındır, başka yer seçilemez
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastBuild} 19041
     MessageBox MB_OK|MB_ICONSTOP "Kıyı, 64 bit Windows 10 (2004 ve sonrası) ya da Windows 11 ister." /SD IDOK
@@ -79,14 +118,29 @@ Function .onInit
 FunctionEnd
 
 Section
-  Call Kapansin
-  SetOutPath "$INSTDIR"
   SetOverwrite on
   DetailPrint "Dosyalar kopyalanıyor..."
   SetDetailsPrint none
-  !include "${LISTE_KUR}"
+  ; Önce yan klasöre açılır: disk dolarsa ya da dosya bozuksa çalışan Kıyı'ya hiç dokunulmamış olur.
+  RMDir /r "$INSTDIR-yeni"
+  !include "${LISTE_AC}"
+  SetOutPath "$INSTDIR"
+  Call Kapansin
+  !include "${LISTE_TASI}"
+  RMDir /r "$INSTDIR-yeni"
+  ${If} $OLMADI = 1
+    MessageBox MB_OK|MB_ICONSTOP "Bazı dosyalar değiştirilemedi. Bilgisayarı yeniden başlatıp kurulumu tekrar çalıştır." /SD IDOK
+    SetErrorLevel 4
+    ${If} $KAPATTIK = 1
+      Exec '"$INSTDIR\Kiyi.exe"'
+    ${EndIf}
+    Quit
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Kaldir.exe"
-  ExecWait '"$INSTDIR\Kiyi.exe" --kur'
+  ReadRegStr $0 HKCU "${UNKEY}" DisplayVersion
+  ${If} $0 == "" ; güncellemede, kullanıcının kaldırdığı kısayol geri gelmesin
+    ExecWait '"$INSTDIR\Kiyi.exe" --kur'
+  ${EndIf}
   WriteRegStr HKCU "${UNKEY}" DisplayName "Kıyı"
   WriteRegStr HKCU "${UNKEY}" DisplayVersion "${SURUM}"
   WriteRegStr HKCU "${UNKEY}" DisplayIcon "$INSTDIR\Kiyi.exe"
@@ -99,15 +153,21 @@ Section
   WriteRegDWORD HKCU "${UNKEY}" NoRepair 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNKEY}" EstimatedSize $0
+  ${If} ${Silent}
+  ${AndIf} $KAPATTIK = 1
+    Exec '"$INSTDIR\Kiyi.exe" --guncellendi'
+  ${EndIf}
 SectionEnd
+
+Function un.onInit
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Kiyi"
+FunctionEnd
 
 Section Uninstall
   Call un.Kapansin
   ExecWait '"$INSTDIR\Kiyi.exe" --kaldir'
   Sleep 500
-  !include "${LISTE_SIL}"
-  Delete "$INSTDIR\Kaldir.exe"
-  RMDir "$INSTDIR"
+  RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNKEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Ayarların, notların ve indirilen duvar kağıtları da silinsin mi?$\r$\n$\r$\nKıyı'yı yeniden kurmayı düşünüyorsan Hayır'ı seç." /SD IDNO IDNO +2
     RMDir /r "$LOCALAPPDATA\Kiyi"

@@ -129,7 +129,11 @@ Directory.Delete(SettingsStore.Folder, true);
     Eq(R("çay iç"), "yok", "zamansız"); Eq(R("çiçek al", D(2027, 1, 10)), "0110.0900|çiçek al|Yok", "seçili gün"); Eq(R("16:00 kuaför", D(2027, 1, 10)), "0110.1600|kuaför|Yok", "seçili gün ve saat");
     Eq(R("saat 18:00'de maç"), "1227.1800|maç|Yok", "saat eki"); Eq(ReminderText.Next(D(2026, 12, 20, 9), Repeat.HerHafta, now), D(2027, 1, 3, 9), "sonraki hafta");
     Eq(Logic.FileQuery("rapor 2026"), "CONTAINS(System.FileName,'\"rapor*\" AND \"2026*\"')", "dosya sorgusu"); Eq(Logic.FileQuery("a'b\") OR 1"), "CONTAINS(System.FileName,'\"a*\" AND \"b*\" AND \"OR*\" AND \"1*\"')", "sorguya kaçış yok"); Eq(Logic.FileQuery("x"), null, "tek harf aranmaz");
-    Eq(Logic.FolderVersion("Kiyi-0.6.0")?.ToString(), "0.6.0", "klasör sürümü"); Eq(Logic.FolderVersion("Kiyi-yedek"), null, "başka klasör"); Eq(Logic.FolderVersion("Kiyi-0.6"), null, "eksik sürüm");
+    var sha = new string('a', 64); string Rel(string tag, string name, string digest, bool pre = false) => $$"""{"tag_name":"{{tag}}","draft":false,"prerelease":{{(pre ? "true" : "false")}},"assets":[{"name":"baska.zip","digest":null,"browser_download_url":"x"},{"name":"{{name}}","digest":{{digest}},"browser_download_url":"https://github.com/k.exe"}]}""";
+    var dg = $"\"sha256:{sha}\"";
+    Eq(ReleaseFeed.Parse(Rel("v1.2.0", "Kiyi-Kurulum.exe", dg)), new Release(new(1, 2, 0), "https://github.com/k.exe", sha), "yayın okunur");
+    Eq(ReleaseFeed.Parse(Rel("v1.2.0", "Kiyi-Kurulum.exe", "null")), null, "özetsiz dosya kurulmaz"); Eq(ReleaseFeed.Parse(Rel("v1.2.0", "Kiyi.zip", dg)), null, "kurulumsuz yayın"); Eq(ReleaseFeed.Parse(Rel("v1.2.0", "Kiyi-Kurulum.exe", dg, true)), null, "ön sürüm alınmaz"); Eq(ReleaseFeed.Parse(Rel("deneme", "Kiyi-Kurulum.exe", dg)), null, "sürüm olmayan etiket");
+    Eq(ReleaseFeed.ParseFileName(ReleaseFeed.FileName(new(new(1, 10, 2), "", sha))), (new Version(1, 10, 2), sha), "indirilen dosyanın adı geri okunur"); Eq(ReleaseFeed.ParseFileName("Kiyi-Kurulum-1.1.0.exe"), null, "özetsiz ad"); Eq(ReleaseFeed.ParseFileName($"Kiyi-Kurulum-1.1.0-{sha}.exe.part"), null, "yarım dosya");
     Eq(Logic.Rate(1536), "1,5 KB/sn", "hız"); Eq(Logic.Rate(12_900_000), "12 MB/sn", "hız MB");
 }
 

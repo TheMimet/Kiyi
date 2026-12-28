@@ -6,7 +6,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;publish/**</DefaultItemExcludes>
     <RootNamespace>Kiyi</RootNamespace>
     <AssemblyName>Kiyi</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <!-- Klasör olarak yayınlanır: tek dosya paketinde kitaplıklar belleğe açılıp fazladan yer kaplıyordu. -->
     <SelfContained>true</SelfContained>
     <Nullable>enable</Nullable>

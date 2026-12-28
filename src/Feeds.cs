@@ -128,3 +128,34 @@ public static class Palette
         static int B(double v) => (int)Math.Round(Math.Clamp(v, 0, 1) * 255); return $"#{B(r + m):X2}{B(g + m):X2}{B(b + m):X2}";
     }
 }
+
+/// <summary>GitHub'daki yayın: sürüm, kurulum dosyasının adresi ve SHA-256 özeti.</summary>
+public sealed record Release(Version Version, string Url, string Sha256);
+
+public static partial class ReleaseFeed
+{
+    public const string Page = "https://github.com/TheMimet/Kiyi/releases/latest", Latest = "https://api.github.com/repos/TheMimet/Kiyi/releases/latest";
+    const string Asset = "Kiyi-Kurulum.exe";
+
+    /// <summary>Kurulum dosyası ya da özeti olmayan yayın yok sayılır: doğrulanamayan dosya çalıştırılmaz.</summary>
+    public static Release? Parse(string json)
+    {
+        using var d = JsonDocument.Parse(json); var r = d.RootElement;
+        if (r.GetProperty("draft").GetBoolean() || r.GetProperty("prerelease").GetBoolean() || ParseVersion((r.GetProperty("tag_name").GetString() ?? "").TrimStart('v')) is not { } v) return null;
+        foreach (var a in r.GetProperty("assets").EnumerateArray())
+        {
+            if (a.GetProperty("name").GetString() != Asset || !a.TryGetProperty("digest", out var g) || g.GetString() is not { } dg || !dg.StartsWith("sha256:") || !Sha().IsMatch(dg[7..])) continue;
+            return a.GetProperty("browser_download_url").GetString() is { } url ? new(v, url, dg[7..]) : null;
+        }
+        return null;
+    }
+    static Version? ParseVersion(string s) => s.Count(c => c == '.') == 2 && Version.TryParse(s, out var v) ? v : null;
+
+    public static string FileName(Release r) => $"Kiyi-Kurulum-{r.Version}-{r.Sha256}.exe";
+    public static (Version Version, string Sha256)? ParseFileName(string name)
+    {
+        var p = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4].Split('-') : Array.Empty<string>();
+        return p.Length == 4 && p[0] == "Kiyi" && p[1] == "Kurulum" && ParseVersion(p[2]) is { } v && Sha().IsMatch(p[3]) ? (v, p[3]) : null;
+    }
+    [GeneratedRegex("^[0-9a-fA-F]{64}$")] private static partial Regex Sha();
+}

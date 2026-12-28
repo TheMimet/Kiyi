@@ -79,6 +79,8 @@ Yedi hazır tema var. Renkleri, saydamlığı, köşeleri, yazı tipini ve boyut
 2. **Kur**'a bas. Uygulama imzalı olmadığı için Windows önce bir uyarı gösterebilir; "Ek bilgi", sonra "Yine de çalıştır" ile geçilir.
 3. İlk açılışta ayarlar gelir. Çentik açık, görev çubuğu kapalı başlar; istediklerini oradan aç.
 
+Sonraki sürümler kendiliğinden gelir: Kıyı yenisini arka planda indirir, doğrular ve bilgisayar boştayken kurar. Oyun ve tam ekran video sırasında kurulmaz. Ayarlar > Genel'den kapatabilirsin. (1.0.0 kullanıyorsan bu kez kurulumu elle indirmen gerekir.)
+
 | Ne için | Nasıl |
 |---|---|
 | Başlat ve arama | <kbd>Alt</kbd> + <kbd>Space</kbd> |
@@ -97,6 +99,7 @@ Ayarların ve notların bilgisayarında, `%LOCALAPPDATA%\Kiyi` klasöründe kal�
 | Şarkı sözü (açarsan) | LRCLIB; parça ve sanatçı adı gönderilir |
 | Takvim (eklersen) | Verdiğin .ics adresi |
 | Web'de ara (seçersen) | Varsayılan tarayıcın |
+| Güncelleme (kapatabilirsin) | GitHub |
 
 Windows tuşu seçeneği açıksa Kıyı klavyeyi dinler, ama yalnızca Windows tuşuna ve onunla basılan rakamlara bakar; hiçbir tuşu kaydetmez.
 
@@ -109,7 +112,7 @@ dotnet publish Kiyi.csproj -c Release -o publish
 cd tests && dotnet run
 ```
 
-Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile üretilir: `kurulum/derle.sh publish 1.0.0 Kiyi-Kurulum.exe`
+Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile üretilir: `kurulum/derle.sh publish 1.1.0 Kiyi-Kurulum.exe`
 
 <details>
 <summary>Kodun düzeni ve tanılama</summary>
@@ -122,7 +125,7 @@ Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile üretilir: `kurulum/der
 - `Feeds.cs`, `Online.cs`, `WallpaperFeeds.cs`, `Wallpapers.cs`: hava, söz, duvar kağıdı
 - `Planner.cs`, `Calendar.cs`: .ics okuma, hatırlatıcılar
 - `Monitor.cs`, `FileSearch.cs`, `Tray.cs`, `Glass.cs`, `Keyboard.cs`: sistem ölçümü, dosya arama, tepsi, bulanık cam, Windows tuşu
-- `Updater.cs`: yanındaki `Kiyi-X.Y.Z` klasörüne konan yeni sürüme geçiş (`hazir` dosyası kopyalamanın bittiğini gösterir)
+- `Updater.cs`: yeni sürümü GitHub'daki yayından bulma, SHA-256 ile doğrulama ve sessiz kurulum
 - `Logic.cs`, `Settings.cs`: Windows'a bağlı olmayan, testli kısım
 
 `Kiyi.exe --tani KLASÖR` bilgisayarda kendini sınar ve `rapor.txt` yazar; `--dayan DAKİKA` eklenirse uzun süre zorlar. `--demo` örnek içerikle açar, `--demo --cek KLASÖR` ekran görüntüleri üretir.

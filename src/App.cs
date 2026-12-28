@@ -33,15 +33,18 @@ public static class Program
             Environment.SetEnvironmentVariable("KIYI_VERI", Path.Combine(DiagFolder, "veri")); SettingsStore.Folder = Path.Combine(DiagFolder, "veri");
         }
         int d = Array.IndexOf(args, "--dayan"); if (d >= 0 && d + 1 < args.Length) double.TryParse(args[d + 1], System.Globalization.CultureInfo.InvariantCulture, out SoakMinutes);
-        int y = Array.IndexOf(args, "--yerine"); if (y >= 0 && y + 1 < args.Length && int.TryParse(args[y + 1], out var old)) try { using var p = System.Diagnostics.Process.GetProcessById(old); p.WaitForExit(20000); } catch (ArgumentException) { } // eski sürüm kapansın
         bool demo = args.Contains("--demo");
         if (demo) SettingsStore.Folder = Path.Combine(Path.GetTempPath(), "kiyi-demo");
         using var one = new Mutex(true, MutexName + (demo ? "Demo" : ""), out bool first);
         using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, MutexName + "Ayar" + (demo ? "Demo" : ""));
         if (!first) { wake.Set(); return 0; } // Zaten açık: çalışan kopya ayarları göstersin.
+        using var close = new EventWaitHandle(false, EventResetMode.AutoReset, MutexName + "Kapat" + (demo ? "Demo" : "")); // kurulum dosyası bununla kapatır
+        // Kıyı'dan açılan uygulamalar kurulum klasörünü tutup güncellemeyi engellemesin.
+        if (!demo && DiagFolder == null) Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var app = new App { Demo = demo };
         int i = Array.IndexOf(args, "--cek"); if (i >= 0 && i + 1 < args.Length) app.ShotFolder = args[i + 1];
         ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke(() => app.ShowSettings()), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(close, (_, _) => app.Dispatcher.BeginInvoke(app.Quit), null, -1, true);
         return app.Run();
     }
 }
@@ -117,7 +120,7 @@ public sealed class App : Application
         }
         if (Program.DiagFolder != null) { if (Program.SoakMinutes > 0) Diagnostics.Soak(this, Program.DiagFolder, Program.SoakMinutes); else Diagnostics.Run(this, Program.DiagFolder); }
         if (ShotFolder != null) DemoData.Shoot(this, ShotFolder);
-        if (Environment.GetCommandLineArgs().Contains("--gec")) { var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; t.Tick += (_, _) => { t.Stop(); Updates.Check(); if (Updates.Switch() is { } bad) Log.Write("--gec: " + bad); }; t.Start(); }
+        if (Environment.GetCommandLineArgs().Contains("--guncellendi")) { var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; t.Tick += (_, _) => { if (!CanTell) return; t.Stop(); Tell("rocket", "Kıyı güncellendi", $"Sürüm {Updater.Current}"); }; t.Start(); }
     }
 
     /// <summary>Yoğun bir işten bir süre sonra kullanılmayan belleği Windows'a geri verir.</summary>

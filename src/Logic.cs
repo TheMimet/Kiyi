@@ -38,9 +38,6 @@ public static class Logic
         catch (System.Xml.XmlException) { return null; }
     }
 
-    /// <summary>"Kiyi-0.6.0" klasör adındaki sürüm; başka adlarda null.</summary>
-    public static Version? FolderVersion(string name) => name.StartsWith("Kiyi-", StringComparison.OrdinalIgnoreCase) && name.Count(c => c == '.') == 2 && Version.TryParse(name[5..], out var v) ? v : null;
-
     /// <summary>Çöküş kodları 0xC… ve 0xE… ile başlar. Görev Yöneticisi'nden kapatma (1, -1) ve bir dakika dolmadan çökme sayılmaz: açılışta çöken kopya sonsuz döngüye girmesin.</summary>
     public static bool Crashed(int exit, TimeSpan lived) => ((uint)exit >> 28) is 0xC or 0xE && lived > TimeSpan.FromMinutes(1);
 

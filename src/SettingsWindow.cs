@@ -32,10 +32,11 @@ public sealed class SettingsWindow : Window
         _commit.Tick += (_, _) => { _commit.Stop(); SettingsStore.Commit(); };
         _nav.Margin = new Thickness(14, 18, 10, 14); _nav.Width = 190;
         Content = Ui.Cols("auto,*", _nav, _page);
-        SettingsStore.Changed += OnChanged; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
+        SettingsStore.Changed += OnChanged; app.Updates.Changed += OnUpdate; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; app.Updates.Changed -= OnUpdate; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
         SourceInitialized += (_, _) => TitleBar();
     }
     void OnChanged() => TitleBar();
+    void OnUpdate() { if (_id == "genel") Rebuild(); }
     void TitleBar()
     {
         var c = Theme.C(Cfg.Look.Background); int dark = c.R * .3 + c.G * .59 + c.B * .11 < 128 ? 1 : 0;
@@ -361,9 +362,16 @@ public sealed class SettingsWindow : Window
 
     void General(Panel p)
     {
-        if (_app.Updates.Ready is { } nv) { Row(p, $"Kıyı {nv} hazır", "Ayarların ve notların aynen kalır. Kıyı birkaç saniyeliğine kapanıp yeni sürümle açılır.", Ui.Button("Yeni sürüme geç", () => _app.Report(_app.Updates.Switch()), "Primary")); }
+        if (_app.Updates.Ready is { } nv) Row(p, $"Kıyı {nv} hazır", "Ayarların ve notların aynen kalır. Kıyı birkaç saniyeliğine kapanıp yeni sürümle açılır.", Ui.Button("Şimdi güncelle", _app.Updates.Install, "Primary"));
         Toggle(p, "Windows ile başlat", null, () => WindowsActions.Autostart, v => WindowsActions.Autostart = v);
         Toggle(p, "Windows'un Başlat menüsünde göster", "Çıktıktan sonra Kıyı'yı oradan yeniden açabilirsin.", () => WindowsActions.StartMenu, v => WindowsActions.StartMenu = v);
+        Head(p, "Güncelleme");
+        if (Updater.Installed)
+        {
+            Toggle(p, "Kendiliğinden güncelle", "Yeni sürüm arka planda iner, bilgisayar boştayken kurulur.", () => Cfg.AutoUpdate, v => Cfg.AutoUpdate = v);
+            Row(p, "Sürüm " + Updater.Current, _app.Updates.Status.Length > 0 ? _app.Updates.Status : null, Ui.Button("Yeni sürüme bak", _app.Updates.Check, "Soft"));
+        }
+        else Row(p, "Sürüm " + Updater.Current, "Bu kopya kurulumla gelmediği için kendini güncelleyemez.", Ui.Button("Kurulumu indir", () => _app.Report(WindowsActions.Open(ReleaseFeed.Page)), "Soft"));
         Head(p, "Ayarlarını taşı");
         var ex = Ui.Button("Dışa aktar", () =>
         {
@@ -382,7 +390,7 @@ public sealed class SettingsWindow : Window
             if (MessageBox.Show(this, "Tüm görünüm ve davranış ayarları varsayılana dönsün mü?", "Kıyı", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; n.Wallpaper.Folder = Cfg.Wallpaper.Folder; SettingsStore.Replace(n); Rebuild();
         }, "Soft"));
-        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), eklediysen takvim adresin. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
+        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), eklediysen takvim adresin, güncelleme için GitHub. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
         var q = Ui.Button("Kıyı'dan çık", _app.Quit, "Soft"); q.HorizontalAlignment = HorizontalAlignment.Left; q.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(q);
     }
 }

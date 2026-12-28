@@ -202,6 +202,8 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool FirstRunDone { get; set; }
+    /// <summary>Yeni sürüm kendiliğinden inip kurulsun. Kapalıyken GitHub'a yalnızca düğmeyle bakılır.</summary>
+    public bool AutoUpdate { get; set; } = true;
     public Appearance Look { get; set; } = new();
     public IslandOptions Island { get; set; } = new();
     public DockOptions Dock { get; set; } = new();

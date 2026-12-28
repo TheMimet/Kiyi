@@ -19,6 +19,10 @@ public static unsafe class Native
 
     public delegate bool EnumProc(IntPtr h, IntPtr l);
 
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint Size, Time; }
+    [DllImport("user32")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    /// <summary>Son fare ya da klavye hareketinden beri geçen süre.</summary>
+    public static TimeSpan IdleTime() { var i = new LASTINPUTINFO { Size = 8 }; return GetLastInputInfo(ref i) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - i.Time)) : TimeSpan.Zero; }
     [DllImport("user32")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32")] public static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc p, IntPtr l);
     public delegate bool MonitorProc(IntPtr mon, IntPtr dc, ref RECT r, IntPtr l);
