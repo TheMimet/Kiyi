@@ -254,13 +254,6 @@ static class Diagnostics
             var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; using var bmp = new System.Drawing.Bitmap(b.Width, b.Height); using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location, default, b.Size);
             int ok = 0, all = 0; for (int y = 20; y < b.Height; y += 40) for (int x = 20; x < b.Width; x += 40) { all++; var q = bmp.GetPixel(x, y); if (Math.Abs(q.R - c.R) < 30 && Math.Abs(q.G - c.G) < 30 && Math.Abs(q.B - c.B) < 30) ok++; } return (double)ok / all;
         }
-        // Kur
-        await a.Rates.Need(); T("Döviz kuru", a.Rates.Now is { } rt && rt.Convert(50, "USD", "TRY") is > 50, a.Rates.Now is { } r2 ? $"{r2.Date:d MMMM}, 1 dolar {r2.Convert(1, "USD", "TRY"):0.00} TL" : "indirilemedi");
-        W($"Bilgi  izin kaydı: kamera {PrivacyService.Known("webcam")}, mikrofon {PrivacyService.Known("microphone")} uygulama, şu an kamera={(a.Privacy.Camera != null)} mikrofon={(a.Privacy.Mic != null)}");
-
-        // Ses düzeyi: duyulmayacak kadar kısık bir ton
-        using (var mp = new Windows.Media.Playback.MediaPlayer()) { var wav = Path.Combine(dir, "ton.wav"); WriteSilence(wav, 6, .004); mp.CommandManager.IsEnabled = false; mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav)); mp.Play(); double top = 0; await until(() => { top = Math.Max(top, a.Audio.Peak() ?? 0); return top > .0005; }, 4000); T("Ses düzeyi okunuyor", top > .0005, $"{top:0.0000}"); }
-
         // Pano: kişinin panosu metin ya da boşsa denenir ve geri konur
         var kept = System.Windows.Clipboard.GetDataObject(); var formats = kept?.GetFormats() ?? Array.Empty<string>(); var text = System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : null;
         if (formats.Length > 0 && (text == null || System.Windows.Clipboard.ContainsFileDropList() || System.Windows.Clipboard.ContainsImage() || System.Windows.Clipboard.ContainsData(DataFormats.Rtf) || System.Windows.Clipboard.ContainsData(DataFormats.Html) || kept!.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false))) W("ATLANDI  Panoda geri konamayacak bir içerik var, pano denenmedi");
@@ -275,6 +268,13 @@ static class Diagnostics
             }
         }
         finally { if (text != null) System.Windows.Clipboard.SetText(text); else System.Windows.Clipboard.Clear(); }
+
+        // Kur
+        await a.Rates.Need(); T("Döviz kuru", a.Rates.Now is { } rt && rt.Convert(50, "USD", "TRY") is > 50, a.Rates.Now is { } r2 ? $"{r2.Date:d MMMM}, 1 dolar {r2.Convert(1, "USD", "TRY"):0.00} TL" : "indirilemedi");
+        W($"Bilgi  izin kaydı: kamera {PrivacyService.Known("webcam")}, mikrofon {PrivacyService.Known("microphone")} uygulama, şu an kamera={(a.Privacy.Camera != null)} mikrofon={(a.Privacy.Mic != null)}");
+
+        // Ses düzeyi: duyulmayacak kadar kısık bir ton
+        using (var mp = new Windows.Media.Playback.MediaPlayer()) { var wav = Path.Combine(dir, "ton.wav"); WriteSilence(wav, 6, .004); mp.CommandManager.IsEnabled = false; mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav)); mp.Play(); double top = 0; await until(() => { top = Math.Max(top, a.Audio.Peak() ?? 0); return top > .0005; }, 4000); T("Ses düzeyi okunuyor", top > .0005, $"{top:0.0000}"); }
 
         // Masaüstü simgeleri
         bool icons = DesktopIcons.Visible; a.Clicks.Apply(true); T("Masaüstü tıklaması dinleniyor", await until(() => a.Clicks.Installed, 2000), ""); a.Clicks.Apply(false);
