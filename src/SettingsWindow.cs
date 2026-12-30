@@ -32,7 +32,7 @@ public sealed partial class SettingsWindow : Window
         _commit.Tick += (_, _) => { _commit.Stop(); SettingsStore.Commit(); };
         _nav.Margin = new Thickness(14, 18, 10, 14); _nav.Width = 190;
         Content = Ui.Cols("auto,*", _nav, _page);
-        SettingsStore.Changed += OnChanged; app.Updates.Changed += OnUpdate; app.Video.Changed += OnVideo; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; app.Updates.Changed -= OnUpdate; app.Video.Changed -= OnVideo; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
+        SettingsStore.Changed += OnChanged; app.Updates.Changed += OnUpdate; app.Video.Changed += OnVideo; app.Videos.Changed += OnLoad; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; app.Updates.Changed -= OnUpdate; app.Video.Changed -= OnVideo; app.Videos.Changed -= OnLoad; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
         SourceInitialized += (_, _) => TitleBar();
     }
     void OnChanged() => TitleBar();
@@ -132,7 +132,7 @@ public sealed partial class SettingsWindow : Window
     }
 
     // ---- Duvar kağıdı ----
-    string _cat = "sehir"; WallpaperSort _sort; int _pg = 1, _wallGen; string? _screen;
+    string _cat = "sehir"; bool _live; WallpaperSort _sort; int _pg = 1, _wallGen; string? _screen;
 
     /// <summary>Birden çok seçilebilen etiketler.</summary>
     static WrapPanel Chips(IEnumerable<(string Id, string Name)> items, Func<string, bool> on, Action<string> click)
@@ -145,8 +145,10 @@ public sealed partial class SettingsWindow : Window
 
     void Walls(Panel p)
     {
+        p.Children.Add(Chips(new[] { ("resim", "Resimler"), ("video", "Hareketli") }, id => _live == (id == "video"), id => { if (_live == (id == "video")) return; _live = !_live; Rebuild(); }));
+        if (_live) { LiveWalls(p); return; }
         var o = Cfg.Wallpaper; var ws = _app.Wallpapers; var state = Ui.Text("", 12.5, "Dim"); state.TextWrapping = TextWrapping.Wrap; state.Margin = new Thickness(0, 6, 0, 0);
-        async void Do(Func<Task<string?>> f) { state.Text = "Duvar kağıdı hazırlanıyor…"; var err = await f(); state.Text = err ?? "Masaüstüne uygulandı."; _app.Settle(TimeSpan.FromSeconds(8)); }
+        async void Do(Func<Task<string?>> f) { state.Text = "Duvar kağıdı hazırlanıyor…"; _app.ClearVideo(); var err = await f(); state.Text = err ?? "Masaüstüne uygulandı."; _app.Settle(TimeSpan.FromSeconds(8)); }
         var next = Ui.Button("Yeni bir tane getir", () => { if (!ws.Busy) Do(() => ws.Next(o.Auto ? null : _cat)); }, "Primary");
         var back = Ui.Button("Eski duvar kağıdıma dön", () => { if (!ws.Busy) Do(async () => { var e = await ws.RestoreOriginal(); Rebuild(); return e; }); }, "Soft"); back.Visibility = ws.HasOriginal ? Visibility.Visible : Visibility.Collapsed;
         var row = Ui.Row(8, next, back); row.HorizontalAlignment = HorizontalAlignment.Left; p.Children.Add(row); p.Children.Add(state);
@@ -165,8 +167,7 @@ public sealed partial class SettingsWindow : Window
             SettingsStore.Commit();
         }));
 
-        Head(p, "Hareketli duvar kağıdı"); VideoPart(p, o);
-
+        if (o.Video.Length > 0) Note(p, "Şu an hareketli bir duvar kağıdı açık. Buradan bir resim seçince kapanır.");
         Head(p, "Seçki"); var body = new StackPanel(); void Show() { _pg = 1; Gallery(body, Do); }
         p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), id => id == _cat, id => { _cat = id; Show(); }));
         Choice(p, "Sıralama", null, () => _sort, v => { _sort = v; Show(); }, false, (WallpaperSort.EnSevilen, "En sevilenler"), (WallpaperSort.EnYeni, "En yeniler"), (WallpaperSort.BuAy, "Bu ay"), (WallpaperSort.Karisik, "Karışık"));
@@ -406,7 +407,7 @@ public sealed partial class SettingsWindow : Window
             if (MessageBox.Show(this, "Tüm görünüm ve davranış ayarları varsayılana dönsün mü?", "Kıyı", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; n.Modes = Cfg.Modes; n.Wallpaper.Folder = Cfg.Wallpaper.Folder; SettingsStore.Replace(n); Rebuild();
         }, "Soft"));
-        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), aramaya para tutarı yazınca kur (Merkez Bankası), eklediysen takvim adresin, güncelleme için GitHub. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
+        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing, Coverr), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), aramaya para tutarı yazınca kur (Merkez Bankası), eklediysen takvim adresin, güncelleme için GitHub. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
         var q = Ui.Button("Kıyı'dan çık", _app.Quit, "Soft"); q.HorizontalAlignment = HorizontalAlignment.Left; q.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(q);
     }
 }

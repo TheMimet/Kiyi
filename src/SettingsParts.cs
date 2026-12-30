@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -86,11 +87,59 @@ public sealed partial class SettingsWindow
     }
 
     // ---- Hareketli duvar kağıdı ----
-    void VideoPart(Panel p, WallpaperOptions o)
+    string _liveCat = "sehir"; int _livePg = 1; readonly Dictionary<string, (TextBlock Label, FrameworkElement Box)> _loadMarks = new();
+    void OnLoad()
     {
-        var pick = Ui.Button(o.Video.Length > 0 ? "Başka video" : "Video seç", () => { var d = new Microsoft.Win32.OpenFileDialog { Title = "Hareketli duvar kağıdı", Filter = "Video|*.mp4;*.m4v;*.mov;*.wmv;*.mkv;*.webm;*.avi|Bütün dosyalar|*.*" }; if (d.ShowDialog(this) != true) return; o.Video = d.FileName; SettingsStore.Commit(); Rebuild(); }, "Soft");
-        var row = o.Video.Length > 0 ? Ui.Row(8, pick, Ui.Button("Kapat", () => { o.Video = ""; SettingsStore.Commit(); Rebuild(); }, "Soft")) : Ui.Row(0, pick);
-        Row(p, o.Video.Length > 0 ? Path.GetFileName(o.Video) : "Video", _app.Video.Problem ?? (o.Video.Length > 0 ? "Sessizce, simgelerin arkasında döner. Resim değişimi bu sırada bekler." : "Bilgisayarındaki bir videoyu, örneğin bir şehir manzarasını masaüstünde döndürür."), row);
-        if (o.Video.Length > 0) Toggle(p, "Pilde de oynat", "Kapalıyken fiş çekilince durur. Tam ekranda, ekran kilitliyken ve uzun süre başında değilken hep durur.", () => o.VideoOnBattery, v => o.VideoOnBattery = v);
+        if (_id != "duvar" || !_live) return; var v = _app.Videos;
+        foreach (var (id, m) in _loadMarks) { bool on = v.Loading == id; m.Box.Visibility = on || id == v.Current ? Visibility.Visible : Visibility.Collapsed; m.Label.Text = on ? $"İndiriliyor %{v.Progress * 100:0}" : "Oynuyor"; }
+    }
+    public void ShowLive() { _live = true; Rebuild(); }
+    void LiveWalls(Panel p)
+    {
+        var o = Cfg.Wallpaper; var vs = _app.Videos; var state = Ui.Text("", 12.5, "Dim"); state.TextWrapping = TextWrapping.Wrap; state.Margin = new Thickness(0, 6, 0, 0);
+        var off = Ui.Button("Kapat", () => { vs.Cancel(); o.Video = ""; SettingsStore.Commit(); Rebuild(); }, "Soft"); void Mark() => off.Visibility = o.Video.Length > 0 ? Visibility.Visible : Visibility.Collapsed; Mark();
+        async void Do(Func<Task<string?>> f) { state.Text = "Video indiriliyor…"; var err = await f(); if (err is "") return; Mark(); state.Text = err ?? "Masaüstünde oynuyor."; _app.Settle(TimeSpan.FromSeconds(8)); }
+        var next = Ui.Button("Yeni bir tane getir", () => { if (vs.Loading.Length == 0) { if (_liveCat != VideoFeeds.Favorites) { o.VideoCategory = _liveCat; SettingsStore.Commit(); } Do(vs.Next); } }, "Primary");
+        var pick = Ui.Button("Kendi videom", () => { var d = new Microsoft.Win32.OpenFileDialog { Title = "Hareketli duvar kağıdı", Filter = "Video|*.mp4;*.m4v;*.mov;*.wmv;*.mkv;*.webm;*.avi|Bütün dosyalar|*.*" }; if (d.ShowDialog(this) != true) return; vs.Cancel(); o.Video = d.FileName; SettingsStore.Commit(); Rebuild(); }, "Soft");
+        var row = Ui.Row(8, next, pick, off); row.HorizontalAlignment = HorizontalAlignment.Left; row.Margin = new Thickness(0, 6, 0, 0); p.Children.Add(row); p.Children.Add(state);
+        Note(p, _app.Video.Problem ?? "Sessizce, simgelerin arkasında döner. Tam ekranda, ekran kilitliyken ve uzun süre başında değilken durur.");
+        Toggle(p, "Kendiliğinden değişsin", "Seçkiden aldığın video, aynı kategoriden bir başkasıyla değişir. Kendi videona dokunulmaz.", () => o.VideoAuto, v => o.VideoAuto = v, true);
+        if (o.VideoAuto) Choice(p, "Ne sıklıkla", null, () => o.VideoMinutes, v => o.VideoMinutes = v, false, new[] { 60, 180, 1440 }.Select(m => (m, WallpaperFeeds.Interval(m))).ToArray());
+        Toggle(p, "Pilde de oynat", "Kapalıyken fiş çekilince durur.", () => o.VideoOnBattery, v => o.VideoOnBattery = v);
+
+        Head(p, "Seçki"); var body = new StackPanel(); p.Children.Add(Chips(VideoFeeds.All, id => id == _liveCat, id => { _liveCat = id; _livePg = 1; LiveGallery(body, Do); })); p.Children.Add(body); LiveGallery(body, Do);
+        Note(p, "Videolar Coverr'dan gelir, seçki her gün yenilenir. İndirilen son birkaç video bilgisayarında kalır. Sağ tıklayınca kaynağı açabilirsin.");
+        p.Children.Add(Ui.Row(0, Ui.Button("Videos by Coverr", () => _app.Report(WindowsActions.Open("https://coverr.co")), "Soft")));
+    }
+    async void LiveGallery(StackPanel body, Action<Func<Task<string?>>> apply)
+    {
+        int gen = ++_wallGen; var vs = _app.Videos; _loadMarks.Clear(); body.Children.Clear(); var wait = Ui.Text("Yükleniyor…", 13, "Dim"); wait.Margin = new Thickness(0, 14, 0, 14); body.Children.Add(wait); List<LiveItem> items;
+        try { items = await vs.List(_liveCat); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or IOException)
+        {
+            if (gen != _wallGen) return; body.Children.Clear(); var x = Ui.Empty("wifi-off", "Seçki yüklenemedi", "İnternet bağlantını kontrol edip yeniden dene."); x.Margin = new Thickness(0, 14, 0, 0); var again = Ui.Button("Yeniden dene", () => LiveGallery(body, apply), "Soft"); again.HorizontalAlignment = HorizontalAlignment.Center; again.Margin = new Thickness(0, 12, 0, 12); body.Children.Add(x); body.Children.Add(again); return;
+        }
+        if (gen != _wallGen) return; body.Children.Clear();
+        if (items.Count == 0) { var x = _liveCat == VideoFeeds.Favorites ? Ui.Empty("heart", "Henüz favorin yok", "Beğendiğin videonun köşesindeki kalbe bas.") : Ui.Empty("video", "Bu kategoride video yok"); x.Margin = new Thickness(0, 14, 0, 14); body.Children.Add(x); return; }
+        const int per = 24; int last = (items.Count + per - 1) / per; _livePg = Math.Clamp(_livePg, 1, last); items = items.Skip((_livePg - 1) * per).Take(per).ToList();
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-4, 6, -4, 4) }; var load = new List<(LiveItem, Border)>();
+        foreach (var v in items)
+        {
+            var pic = new Border { CornerRadius = new CornerRadius(9) }; pic.SetResourceReference(Border.BackgroundProperty, "FaintBrush"); pic.SizeChanged += (_, e) => { if (e.WidthChanged) pic.Height = Math.Round(e.NewSize.Width * .6); };
+            var b = Ui.Button(pic, () => { if (vs.Loading == v.Id) { vs.Cancel(); return; } if (_liveCat != VideoFeeds.Favorites) Cfg.Wallpaper.VideoCategory = _liveCat; apply(() => vs.Apply(v)); }, null, v.Title.Length > 0 ? v.Title : "Masaüstünde oynat"); b.Padding = new Thickness(4); b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var heart = new Button(); void Paint() { bool on = vs.IsFavorite(v); heart.Content = Ui.Icon("heart", 15, on ? "Accent" : "Text"); heart.ToolTip = on ? "Favorilerden çıkar" : "Favorilere ekle"; System.Windows.Automation.AutomationProperties.SetName(heart, (string)heart.ToolTip); }
+            heart.Click += (_, e) => { e.Handled = true; vs.ToggleFavorite(v); Paint(); }; Paint(); heart.Padding = new Thickness(6); heart.SetResourceReference(BackgroundProperty, "BgBrush"); heart.HorizontalAlignment = HorizontalAlignment.Right; heart.VerticalAlignment = VerticalAlignment.Top; heart.Margin = new Thickness(0, 10, 10, 0);
+            Border Badge(FrameworkElement c, HorizontalAlignment a) { var x = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(10, 0, 10, 10), HorizontalAlignment = a, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, Child = c }; x.SetResourceReference(Border.BackgroundProperty, "BgBrush"); return x; }
+            var mark = Ui.Text("", 11.5); var box = Badge(mark, HorizontalAlignment.Left); _loadMarks[v.Id] = (mark, box);
+            if (v.Page.Length > 0) { var m = new ContextMenu(); m.Items.Add(Ui.Item("Kaynak sayfasını aç", () => _app.Report(WindowsActions.Open(v.Page)))); b.ContextMenu = m; }
+            var cell = new Grid(); cell.Children.Add(b); cell.Children.Add(heart); cell.Children.Add(box); if (v.Seconds > 0) cell.Children.Add(Badge(Ui.Text($"{v.Seconds} sn", 11.5, "Dim"), HorizontalAlignment.Right)); g.Children.Add(cell); load.Add((v, pic));
+        }
+        body.Children.Add(g); OnLoad();
+        if (last > 1)
+        {
+            var prev = Ui.IconButton("chevron-left", "Önceki sayfa", () => { _livePg--; LiveGallery(body, apply); }); prev.IsEnabled = _livePg > 1; var nx = Ui.IconButton("chevron-right", "Sonraki sayfa", () => { _livePg++; LiveGallery(body, apply); }); nx.IsEnabled = _livePg < last;
+            var r = Ui.Row(8, prev, Ui.Text($"Sayfa {_livePg}", 13, "Dim"), nx); r.HorizontalAlignment = HorizontalAlignment.Center; body.Children.Add(r);
+        }
+        await Task.WhenAll(load.Select(async x => { var s = await WallpaperService.Preview(new Wallpaper { Thumb = x.Item1.Thumb }); if (s != null && gen == _wallGen) x.Item2.Background = new ImageBrush(s) { Stretch = Stretch.UniformToFill }; }));
     }
 }

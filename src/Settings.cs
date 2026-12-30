@@ -173,6 +173,10 @@ public sealed class WallpaperOptions
     /// <summary>Masaüstünde dönen video; boşsa kapalı.</summary>
     public string Video { get; set; } = "";
     public bool VideoOnBattery { get; set; }
+    /// <summary>Seçkiden gelen video belirli aralıkla değişsin mi?</summary>
+    public bool VideoAuto { get; set; }
+    public int VideoMinutes { get; set; } = 1440;
+    public string VideoCategory { get; set; } = "sehir";
 }
 
 /// <summary>Tek tıkla geçilen ortam: tema, duvar kağıdı, çubuk ve araçların o ortamdaki hali.</summary>
@@ -342,7 +346,7 @@ public sealed class Settings
         Start.Columns = Math.Clamp(Start.Columns, 4, 9);
         Notifications.Seconds = Clamp(Notifications.Seconds, 2, 20, 5);
         Notifications.MutedApps ??= new();
-        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= ""; Wallpaper.Video ??= ""; if (WallpaperFeeds.Find(Wallpaper.Main ?? "") == null) Wallpaper.Main = "";
+        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= ""; Wallpaper.Video ??= ""; Wallpaper.VideoMinutes = Math.Clamp(Wallpaper.VideoMinutes, 15, 1440); if (!VideoFeeds.Known(Wallpaper.VideoCategory ?? "")) Wallpaper.VideoCategory = "sehir"; if (WallpaperFeeds.Find(Wallpaper.Main ?? "") == null) Wallpaper.Main = "";
         Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
         Weather.City ??= ""; if (!(Math.Abs(Weather.Lat) <= 90 && Math.Abs(Weather.Lon) <= 180)) { Weather.City = ""; Weather.Lat = Weather.Lon = 0; }
         CalendarLead = Math.Clamp(CalendarLead, 0, 120);

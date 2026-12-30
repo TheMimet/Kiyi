@@ -1,0 +1,31 @@
+# Hareketli duvar kağıdı seçkisini her gün Coverr'dan yeniler ve "secki" dalına koyar.
+# Gereken: depo gizli değişkeni COVERR_KEY.
+name: Video seçkisi
+on:
+  schedule: [{ cron: "17 3 * * *" }]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [araclar/video_secki.py, .github/workflows/video-secki.yml]
+permissions:
+  contents: write
+concurrency: video-secki
+jobs:
+  yenile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seçkiyi hazırla
+        env:
+          COVERR_KEY: ${{ secrets.COVERR_KEY }}
+        run: |
+          if [ -z "$COVERR_KEY" ]; then echo "COVERR_KEY tanımlı değil, atlandı."; exit 0; fi
+          python3 araclar/video_secki.py "$RUNNER_TEMP/videolar.json"
+      - name: Yayınla
+        run: |
+          [ -f "$RUNNER_TEMP/videolar.json" ] || exit 0
+          mkdir "$RUNNER_TEMP/dal" && cd "$RUNNER_TEMP/dal" && cp ../videolar.json .
+          git init -q -b secki && git add . 
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Seçki: $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" secki

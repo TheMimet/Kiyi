@@ -59,7 +59,7 @@ static class DemoData
             foreach (var w in walls) { var f = Path.Combine(own, w.Id["ornek-".Length..] + ".jpg"); if (File.Exists(f)) w.Thumb = w.Full = f; }
             var cover = Path.Combine(own, "kapak.jpg"); if (File.Exists(cover)) { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.UriSource = new Uri(cover); b.EndInit(); b.Freeze(); art = b; }
         }
-        a.Wallpapers.SetDemo("sehir", walls);
+        a.Wallpapers.SetDemo("sehir", walls); a.Videos.SetDemo(walls.Select((w, i) => new LiveItem { Id = "ornek-" + i, Title = w.Title, Thumb = w.Thumb, Seconds = 9 + i * 4, Cats = new() { "sehir" } }).ToList());
         var h0 = DateTime.Today.AddHours(DateTime.Now.Hour + 1); s.Weather.City = "İstanbul"; s.Island.Pages.Add("hava");
         a.Weather.SetDemo(new WeatherNow(11.4, 9.2, 2, true, 14, 68, Enumerable.Range(0, 24).Select(i => new WeatherHour(h0.AddHours(i), 11 + 3 * Math.Sin(i / 4.0), new[] { 2, 3, 61, 80, 0 }[i / 5], i < 9)).ToList(), Enumerable.Range(0, 6).Select(i => new WeatherDay(DateTime.Today.AddDays(i), 13 - i % 3, 6 - i % 2, new[] { 2, 61, 80, 3, 0, 71 }[i], new[] { 10, 80, 65, 20, 0, 40 }[i])).ToList()));
         var words = new[] { "Işıklar suya iniyor", "Şehir hâlâ uyanık", "Kıyıda ağır ağır yürüyoruz", "Rüzgâr adını soruyor" };
@@ -105,7 +105,7 @@ static class DemoData
             foreach (var p in new[] { "gorunum", "duvar", "ortam", "centik", "cubuk", "baslat", "bildirim", "icerik", "araclar", "kisayol", "genel" }) { a.ShowSettings(p); await Wait(400); Save((FrameworkElement)a.SettingsUi!.Content, P("ayar-" + p), true); }
             foreach (var p in new[] { "cubuk", "baslat", "araclar" }) { a.ShowSettings(p); await Wait(500); a.SettingsUi!.ScrollToEnd(); await Wait(300); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-" + p + "-son"), true); } a.ShowSettings("cubuk"); a.SettingsUi!.ScrollTo(560); await Wait(300); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-cubuk-orta"), true);
             a.SwitchMode(SettingsStore.Current.Modes[2].Id); await Wait(900); Save((FrameworkElement)a.FirstDock!.Content, P("ortam-oyun-cubuk")); a.SwitchMode(SettingsStore.Current.Modes[0].Id); await Wait(500);
-            a.ShowSettings("duvar"); await Wait(900); a.SettingsUi!.ScrollToEnd(); await Wait(400); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-duvar-secki"), true);
+            a.ShowSettings("duvar"); await Wait(900); a.SettingsUi!.ScrollToEnd(); await Wait(400); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-duvar-secki"), true); a.SettingsUi.ShowLive(); await Wait(900); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-hareketli"), true); a.SettingsUi.ScrollToEnd(); await Wait(400); Save((FrameworkElement)a.SettingsUi.Content, P("ayar-hareketli-secki"), true);
         }
         catch (Exception e) { Log.Write("görüntü alma", e); File.WriteAllText(Path.Combine(dir, "hata.txt"), e.ToString()); code = 1; }
         a.Shutdown(code);

@@ -162,6 +162,16 @@ Directory.Delete(SettingsStore.Folder, true);
     Eq(Logic.Rate(1536), "1,5 KB/sn", "hız"); Eq(Logic.Rate(12_900_000), "12 MB/sn", "hız MB");
 }
 
+// Hareketli duvar kağıdı seçkisi
+{
+    string One(string id, string url, string k = "[\"sehir\"]") => $"{{\"id\":\"{id}\",\"ad\":\"Şehir\",\"kucuk\":\"https://storage.coverr.co/t/a\",\"url\":\"{url}\",\"sayfa\":\"https://coverr.co/videos/a\",\"sn\":12,\"k\":{k}}}";
+    var ok1 = "https://cdn.coverr.co/a.mp4"; var l = VideoFeeds.Parse("{\"videolar\":[" + string.Join(",", One("cv-bir", ok1), One("cv-bir", ok1), One("../kotu", ok1), One("cv-iki", "http://cdn.coverr.co/a.mp4"), One("cv-uc", "https://coverr.co.kotu.com/a.mp4"), One("cv-dort", ok1, "[\"yok\",\"favori\"]"), One("cv-bes", ok1, "[\"deniz\",\"yok\",3]"), "5") + "]}");
+    Eq(string.Join(",", l.Select(v => v.Id)), "cv-bir,cv-bes", "seçkide yalnız geçerli kayıtlar"); Eq(l[0].Seconds, 12, "video süresi"); Eq(string.Join(",", l[1].Cats), "deniz", "bilinmeyen kategori atılır");
+    bool threw = false; try { VideoFeeds.Parse("[]"); } catch (System.Text.Json.JsonException) { threw = true; } Eq(threw, true, "bozuk seçki reddedilir");
+    Eq(VideoFeeds.IsVideo(new byte[] { 0, 0, 0, 32, 0x66, 0x74, 0x79, 0x70, 1 }), true, "mp4 tanınır"); Eq(VideoFeeds.IsVideo("<html><body>"u8), false, "sayfa video sayılmaz");
+    Eq(VideoFeeds.Pick(l, new[] { "cv-bir" }, new Random(1))!.Id, "cv-bes", "oynatılmamış video öne geçer"); Eq(VideoFeeds.Pick(l, new[] { "cv-bes", "cv-bir" }, new Random(1))!.Id, "cv-bes", "hepsi oynatıldıysa en eskisi");
+}
+
 // Bildirim veritabanı: Windows'taki şemanın aynısı, WAL kipinde, yazan bağlantı açıkken okunur
 System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(NoticeDb).Assembly, (name, _, _) => name == "winsqlite3" && !OperatingSystem.IsWindows() ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
 var dbf = Path.Combine(Path.GetTempPath(), "kiyi-" + Guid.NewGuid().ToString("N") + ".db");
