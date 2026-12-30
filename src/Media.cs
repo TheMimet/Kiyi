@@ -133,5 +133,5 @@ public sealed class MediaService
     }
     public void Choose(string source) { _preferred = source; Poke(); }
 
-    public void SetDemo(MediaState s) { State = s; Sources = new() { s.SourceId }; Changed?.Invoke(); }
+    public void SetDemo(MediaState? s) { State = s; Sources = s == null ? new() : new() { s.SourceId }; Changed?.Invoke(); }
 }

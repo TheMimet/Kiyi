@@ -21,6 +21,8 @@ public sealed class WallpaperState
     /// <summary>Kıyı'dan önceki duvar kağıtlarının kopyaları (ekran kimliği, dosya) ve yerleşimi.</summary>
     public Dictionary<string, string> Original { get; set; } = new();
     public int OriginalPosition { get; set; } = 4;
+    /// <summary>Ortam kimliği, sonra ekran kimliği ve dosya: her ortam kendi son resmine döner.</summary>
+    public Dictionary<string, Dictionary<string, string>> Modes { get; set; } = new();
 }
 
 /// <summary>Windows'un masaüstü arka planı arabirimi; her ekrana ayrı resim verebilir.</summary>
@@ -87,13 +89,13 @@ public sealed class WallpaperService
     public event Action? Changed;
 
     public WallpaperService(Dispatcher ui) { _tick = new DispatcherTimer(DispatcherPriority.Background, ui) { Interval = TimeSpan.FromSeconds(30) }; _tick.Tick += (_, _) => Tick(); }
-    public void Start() { State = SettingsStore.ReadJson<WallpaperState>(StateFile) ?? new(); State.History ??= new(); State.Favorites ??= new(); State.Original ??= new(); _tick.Start(); }
+    public void Start() { State = SettingsStore.ReadJson<WallpaperState>(StateFile) ?? new(); State.History ??= new(); State.Favorites ??= new(); State.Original ??= new(); State.Modes ??= new(); _tick.Start(); }
     public void Stop() => _tick.Stop();
     void Save() => SettingsStore.WriteJson(StateFile, State);
 
     async void Tick()
     {
-        var now = DateTime.Now; if (!O.Auto || Busy || now < _retry || !WallpaperFeeds.Due(State.LastChange, now, O.Minutes)) return;
+        var now = DateTime.Now; if (!O.Auto || O.Video.Length > 0 || Busy || now < _retry || !WallpaperFeeds.Due(State.LastChange, now, O.Minutes)) return;
         // Bağlantı yoksa beş dakika sonra yeniden dener; masaüstünü olduğu gibi bırakır.
         if (await Next() != null) _retry = DateTime.Now.AddMinutes(5);
     }
@@ -217,6 +219,33 @@ public sealed class WallpaperService
         await Task.Run(() => { var on = Desktop.Screens().Select(s => s.Id).ToHashSet(); Desktop.Set(State.Original.Where(o => on.Contains(o.Key) && File.Exists(o.Value)).Select(o => (o.Key, o.Value)), State.OriginalPosition); });
         State.Original.Clear(); State.LastChange = DateTime.Now; Save();
     });
+    /// <summary>Çıkılan ortamın resmini hatırlar, girilenin son resmini geri koyar; hiç yoksa ve kategori farklıysa yenisini getirir.</summary>
+    public async Task<string?> ForMode(string from, string to, bool fresh)
+    {
+        bool found = false; var err = await Run(async () =>
+        {
+            await Task.Run(() =>
+            {
+                var all = Desktop.Screens();
+                if (from.Length > 0)
+                {
+                    var now = new Dictionary<string, string>(); int n = 0;
+                    foreach (var s in all)
+                    {
+                        var f = Desktop.Get(s.Id); if (!File.Exists(f)) continue;
+                        // Windows'un kendi kopyası her değişimde üzerine yazılır; onu saklamak için ayrı kopya gerekir.
+                        if (Path.GetFileName(f).StartsWith("Transcoded", StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(Dir); var c = Path.Combine(Dir, $"ortam-{from}-{++n}.jpg"); File.Copy(f, c, true); f = c; }
+                        now[s.Id] = f;
+                    }
+                    State.Modes[from] = now;
+                }
+                if (State.Modes.TryGetValue(to, out var had) && had.Count > 0 && all.All(s => had.TryGetValue(s.Id, out var f) && File.Exists(f)))
+                { found = true; if (all.Any(s => Desktop.Get(s.Id) != had[s.Id])) { KeepOriginal(all); Desktop.Set(all.Select(s => (s.Id, had[s.Id])), 4); } State.LastChange = DateTime.Now; }
+            }); Save();
+        });
+        return err ?? (found || !fresh ? null : await Next());
+    }
+    public void ForgetMode(string id) { if (State.Modes.Remove(id)) Save(); }
     public bool HasOriginal => State.Original.Count > 0;
 
     async Task<string?> Run(Func<Task> f)
@@ -241,7 +270,7 @@ public sealed class WallpaperService
     {
         try
         {
-            var fav = State.Favorites.Select(f => f.Id).ToHashSet();
+            var fav = State.Favorites.Select(f => f.Id).Concat(State.Modes.Values.SelectMany(m => m.Values).Select(f => Path.GetFileNameWithoutExtension(f)!)).ToHashSet();
             foreach (var f in new DirectoryInfo(Dir).GetFiles().Where(f => (f.Name.StartsWith("wh-") || f.Name.StartsWith("bing-")) && !fav.Contains(Path.GetFileNameWithoutExtension(f.Name))).OrderByDescending(f => f.LastWriteTimeUtc).Skip(40)) f.Delete();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }

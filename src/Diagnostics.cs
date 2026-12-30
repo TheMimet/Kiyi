@@ -79,6 +79,8 @@ static class Diagnostics
 
             try { await Walls(a, T, W); } catch (Exception e) { T("Duvar kağıdı denemesi", false, e.GetType().Name + ": " + e.Message); }
 
+            try { await Fresh(a, T, W, Until, dir); } catch (Exception e) { T("Yeni özellik denemesi", false, e.ToString()); }
+
             // Gerçek bir Windows bildirimi gönder, veritabanından geri oku.
             var seen = false; void On(Notice n) { if (n.Title == "Kıyı tanılama") seen = true; }
             a.Notices.Arrived += On; sw.Restart(); var err = SendToast();
@@ -244,10 +246,85 @@ static class Diagnostics
         File.AppendAllText(file, "BİTTİ\n"); a.Quit();
     }
 
-    static void WriteSilence(string path, int seconds)
+    /// <summary>1.2.0 ile gelenler: ortam, grup, klasör, pano, hareketli duvar kağıdı, masaüstü simgeleri, ses düzeyi, kur, koyu mod, son kapatılanlar.</summary>
+    static async Task Fresh(App a, Action<string, bool, string> T, Action<string> W, Func<Func<bool>, int, Task<bool>> until, string dir)
+    {
+        var s = SettingsStore.Current; double Match(System.Drawing.Color c)
+        {
+            var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; using var bmp = new System.Drawing.Bitmap(b.Width, b.Height); using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location, default, b.Size);
+            int ok = 0, all = 0; for (int y = 20; y < b.Height; y += 40) for (int x = 20; x < b.Width; x += 40) { all++; var q = bmp.GetPixel(x, y); if (Math.Abs(q.R - c.R) < 30 && Math.Abs(q.G - c.G) < 30 && Math.Abs(q.B - c.B) < 30) ok++; } return (double)ok / all;
+        }
+        // Kur
+        await a.Rates.Need(); T("Döviz kuru", a.Rates.Now is { } rt && rt.Convert(50, "USD", "TRY") is > 50, a.Rates.Now is { } r2 ? $"{r2.Date:d MMMM}, 1 dolar {r2.Convert(1, "USD", "TRY"):0.00} TL" : "indirilemedi");
+        W($"Bilgi  izin kaydı: kamera {PrivacyService.Known("webcam")}, mikrofon {PrivacyService.Known("microphone")} uygulama, şu an kamera={(a.Privacy.Camera != null)} mikrofon={(a.Privacy.Mic != null)}");
+
+        // Ses düzeyi: duyulmayacak kadar kısık bir ton
+        using (var mp = new Windows.Media.Playback.MediaPlayer()) { var wav = Path.Combine(dir, "ton.wav"); WriteSilence(wav, 6, .004); mp.CommandManager.IsEnabled = false; mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav)); mp.Play(); double top = 0; await until(() => { top = Math.Max(top, a.Audio.Peak() ?? 0); return top > .0005; }, 4000); T("Ses düzeyi okunuyor", top > .0005, $"{top:0.0000}"); }
+
+        // Pano: kişinin panosu metin ya da boşsa denenir ve geri konur
+        var kept = System.Windows.Clipboard.GetDataObject(); var formats = kept?.GetFormats() ?? Array.Empty<string>(); var text = System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : null;
+        if (formats.Length > 0 && (text == null || System.Windows.Clipboard.ContainsFileDropList() || System.Windows.Clipboard.ContainsImage() || System.Windows.Clipboard.ContainsData(DataFormats.Rtf) || System.Windows.Clipboard.ContainsData(DataFormats.Html) || kept!.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false))) W("ATLANDI  Panoda geri konamayacak bir içerik var, pano denenmedi");
+        else try
+        {
+            var bmp = new System.Windows.Media.Imaging.WriteableBitmap(80, 50, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null); bmp.WritePixels(new Int32Rect(0, 0, 80, 50), Enumerable.Repeat(0x3366CC, 4000).ToArray(), 320, 0); System.Windows.Clipboard.SetImage(bmp);
+            bool got = await until(() => a.Data.Clips.FirstOrDefault()?.IsImage == true, 4000); var c = a.Data.Clips.FirstOrDefault(); T("Panodaki resim geçmişe giriyor", got && c!.Size == "80 × 50", c?.Size ?? "");
+            if (got)
+            {
+                var folder = Path.Combine(SettingsStore.Folder, "pano"); int F() => Directory.Exists(folder) ? Directory.GetFiles(folder).Length : 0; int f0 = F(); a.Data.PinClip(c!, true); int f1 = F(); int n = a.Data.Clips.Count; a.CopyClip(c!); await Task.Delay(700);
+                T("Geçmişten resim kopyalanıyor", System.Windows.Clipboard.ContainsImage() && a.Data.Clips.Count == n, ""); a.Data.RemoveClip(c!); T("Yalnızca sabitlenen resim diske yazılıyor", f0 == 0 && f1 == 1 && F() == 0, $"{f0}, {f1}, {F()}");
+            }
+        }
+        finally { if (text != null) System.Windows.Clipboard.SetText(text); else System.Windows.Clipboard.Clear(); }
+
+        // Masaüstü simgeleri
+        bool icons = DesktopIcons.Visible; a.Clicks.Apply(true); T("Masaüstü tıklaması dinleniyor", await until(() => a.Clicks.Installed, 2000), ""); a.Clicks.Apply(false);
+        if (DesktopIcons.List() == default) W("ATLANDI  Masaüstü simge listesi bulunamadı");
+        else { DesktopIcons.Toggle(); T("Masaüstü simgeleri gizlenip açılıyor", await until(() => DesktopIcons.Visible != icons, 2000), ""); DesktopIcons.Toggle(); T("Simgeler eski halinde", await until(() => DesktopIcons.Visible == icons, 2000), $"görünür={icons}"); }
+
+        // Hareketli duvar kağıdı: düz renkli küçük bir video
+        var film = new Windows.Media.Editing.MediaComposition(); film.Clips.Add(Windows.Media.Editing.MediaClip.CreateFromColor(Windows.UI.Color.FromArgb(255, 200, 40, 160), TimeSpan.FromSeconds(6)));
+        var to = await (await Windows.Storage.StorageFolder.GetFolderFromPathAsync(dir)).CreateFileAsync("video.mp4", Windows.Storage.CreationCollisionOption.ReplaceExisting);
+        var profile = Windows.Media.MediaProperties.MediaEncodingProfile.CreateMp4(Windows.Media.MediaProperties.VideoEncodingQuality.HD720p); await film.RenderToFileAsync(to, Windows.Media.Editing.MediaTrimmingPreference.Fast, profile);
+        s.Wallpaper.VideoOnBattery = true; s.Wallpaper.Video = to.Path; SettingsStore.Commit(); T("Hareketli duvar kağıdı yerleşiyor", await until(() => a.Video.Attached, 6000), a.Video.Problem ?? "");
+        if (a.Video.ShouldPause) W("ATLANDI  Tam ekran uygulama var ya da bilgisayar uzun süredir boşta, videonun oynadığı denenmedi");
+        else
+        {
+            T("Video oynuyor", await until(() => a.Video.Playing && a.Video.Position.TotalSeconds > .3, 8000), a.Video.Problem ?? $"{a.Video.Position.TotalSeconds:0.0} sn");
+            Native.Press(0x5B, 0x44); await Task.Delay(1800); double seen = Match(System.Drawing.Color.FromArgb(200, 40, 160)); bool ic = DesktopIcons.Visible; T("Video masaüstünde görünüyor", seen > .4, $"ekranın %{seen * 100:0} kadarı, simgeler görünür={ic}");
+            double p0 = a.Video.Position.TotalSeconds; bool turned = await until(() => { var p = a.Video.Position.TotalSeconds; bool back = p < p0 - .5; p0 = p; return back; }, 9000); T("Video başa dönüyor", turned, ""); Native.Press(0x5B, 0x44); await Task.Delay(900);
+        }
+        s.Wallpaper.Video = ""; SettingsStore.Commit(); T("Video kaldırılıyor", await until(() => !a.Video.Attached, 4000), "");
+
+        // Klasör ve grup
+        s.Dock.Enabled = true; s.Dock.Pins.Add(new PinnedApp { Kind = PinKind.Klasor, Name = "Kıyı deneme", Path = dir }); s.Dock.Pins.Add(new PinnedApp { Kind = PinKind.Grup, Name = "Deneme", Apps = a.Catalog.All.Where(x => x.Path.Length > 0).Take(4).ToList() }); SettingsStore.Commit(); await Task.Delay(1500);
+        var fold = await a.FirstDock!.ShowFolder(); await Task.Delay(900); T("Çubukta klasör açılıyor", fold != null, ""); if (fold != null) DemoData.Save(fold, Path.Combine(dir, "klasor.png")); a.FirstDock.HideFolder(); DemoData.Save((FrameworkElement)a.FirstDock.Content, Path.Combine(dir, "cubuk-grup.png"));
+        s.Dock.Pins.RemoveAll(x => x.Kind != PinKind.Uygulama); s.Dock.Enabled = false; SettingsStore.Commit(); await Task.Delay(800);
+
+        // Son kapatılanlar: Karakter Eşlem açılıp kapatılır
+        var exe = Path.Combine(Environment.SystemDirectory, "charmap.exe");
+        if (a.Catalog.ByExe(exe) == null || Process.GetProcessesByName("charmap").Length > 0) W("ATLANDI  Son kapatılanlar: Karakter Eşlem listede yok ya da zaten açık");
+        else { using var pr = Process.Start(exe); await until(() => a.Shell.Windows.Any(w => string.Equals(w.Exe, exe, StringComparison.OrdinalIgnoreCase)), 6000); await Task.Delay(500); pr.CloseMainWindow(); T("Son kapatılan uygulama listeleniyor", await until(() => a.Recent.Items.Any(x => x.Path.Equals(exe, StringComparison.OrdinalIgnoreCase)), 6000), string.Join(", ", a.Recent.Items.Take(3).Select(x => x.Name))); }
+
+        // Güneşe göre koyu mod
+        bool dark = WindowsActions.DarkMode; try { WindowsActions.SetDarkMode(!dark); T("Koyu mod değişiyor", await until(() => WindowsActions.DarkMode != dark, 2000), ""); } finally { WindowsActions.SetDarkMode(dark); } T("Koyu mod eski halinde", WindowsActions.DarkMode == dark, $"koyu={dark}");
+        s.Weather.City = "Ankara"; s.Weather.Lat = 39.92; s.Weather.Lon = 32.85; W("Bilgi  güneş: " + SunService.Next()); s.Weather.City = "";
+
+        // Ortam: duvar kağıdıyla birlikte geçiş ve dönüş
+        if (Desktop.Dynamic) { W("ATLANDI  Slayt gösterisi/Spotlight açık, ortam denenmedi"); return; }
+        var before = Desktop.Screens().Select(x => (x.Id, Desktop.Get(x.Id))).ToList(); int pos = Desktop.Position(); if (before.Any(b => !File.Exists(b.Item2))) { W("ATLANDI  Masaüstünde düz renk var, ortam denenmedi"); return; }
+        try
+        {
+            var accent = s.Look.Accent; Modes.AddReady(s, n => UI.Theme.Presets.FirstOrDefault(t => t.Name == n) is { } t ? (t.Background, t.Text, t.Accent) : null); SettingsStore.Commit(); var home = s.Mode; var game = s.Modes.First(m => m.Name == "Oyun");
+            a.SwitchMode(game.Id); bool wall = await until(() => Desktop.Get(before[0].Id) != before[0].Item2, 25000); T("Ortam değişiyor", s.Mode == game.Id && s.Look.Accent != accent && wall, $"renk {accent} -> {s.Look.Accent}, duvar kağıdı değişti={wall}"); await Task.Delay(1500);
+            a.SwitchMode(home); bool back = await until(() => Desktop.Get(before[0].Id) != "" && Same(Desktop.Get(before[0].Id), before[0].Item2), 15000); T("Eski ortama dönünce aynı resim geliyor", back && s.Look.Accent == accent, Path.GetFileName(Desktop.Get(before[0].Id)));
+        }
+        finally { await Task.Delay(500); Desktop.Set(before, pos); s.Modes.Clear(); s.Mode = ""; SettingsStore.Commit(); T("Masaüstü yeniden ilk halinde", before.All(b => Desktop.Get(b.Id) == b.Item2), ""); }
+        static bool Same(string x, string y) { try { return x == y || File.Exists(x) && File.Exists(y) && File.ReadAllBytes(x).AsSpan().SequenceEqual(File.ReadAllBytes(y)); } catch (IOException) { return false; } }
+    }
+    static void WriteSilence(string path, int seconds, double level = 0)
     {
         int n = 8000 * 2 * seconds; using var w = new BinaryWriter(File.Create(path));
-        w.Write("RIFF"u8); w.Write(36 + n); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(n); w.Write(new byte[n]);
+        w.Write("RIFF"u8); w.Write(36 + n); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(n); if (level == 0) w.Write(new byte[n]); else for (int i = 0; i < n / 2; i++) w.Write((short)(level * 32767 * Math.Sin(i * .35)));
     }
 
     static string? SendToast()

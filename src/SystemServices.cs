@@ -60,6 +60,21 @@ public sealed class AudioService
     [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ISimpleAudioVolume { [PreserveSig] int SetMasterVolume(float v, IntPtr c); [PreserveSig] int GetMasterVolume(out float v); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr c); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
 
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float v); }
+    IAudioMeterInformation? _meter; string _meterFor = "";
+    /// <summary>Çıkıştaki sesin o anki tepe düzeyi (0..1). Ses kaydedilmez, yalnızca düzeyi okunur. Ölçülemiyorsa null.</summary>
+    public double? Peak()
+    {
+        if (_outId.Length == 0) return null;
+        try
+        {
+            if (_meter == null || _meterFor != _outId) { _meterFor = _outId; _meter = OnDevice(d => d.Activate(typeof(IAudioMeterInformation).GUID, 23, default, out var o) == 0 ? o as IAudioMeterInformation : null); }
+            if (_meter == null) return null; if (_meter.GetPeakValue(out var v) == 0) return v; _meter = null; return null;
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException) { _meter = null; return null; }
+    }
+
     /// <summary>Varsayılan ses çıkışı değişti (ör. kulaklık bağlandı); yeni aygıtın adıyla.</summary>
     public event Action<string>? DeviceChanged;
     public bool Ready => _tick >= 0 || _timer.Interval.TotalSeconds > 1;
@@ -241,9 +256,10 @@ public static class WindowsActions
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     public static bool DarkMode => Registry.CurrentUser.OpenSubKey(Personalize)?.GetValue("AppsUseLightTheme") is int v && v == 0;
-    public static void ToggleDarkMode()
+    public static void ToggleDarkMode() => SetDarkMode(!DarkMode);
+    public static void SetDarkMode(bool dark)
     {
-        int light = DarkMode ? 1 : 0;
+        int light = dark ? 0 : 1;
         using (var k = Registry.CurrentUser.CreateSubKey(Personalize)) { k.SetValue("AppsUseLightTheme", light); k.SetValue("SystemUsesLightTheme", light); }
         Native.SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, default, "ImmersiveColorSet", 2, 300, out _);
     }
@@ -281,6 +297,16 @@ public static class WindowsActions
         }
     }
 
+    [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHEmptyRecycleBin(IntPtr h, string? root, uint flags);
+    [StructLayout(LayoutKind.Sequential)] struct BIN { public int Size; public long Bytes, Items; }
+    [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHQueryRecycleBin(string? root, ref BIN i);
+    /// <summary>Windows'un kendi onay penceresiyle boşaltır.</summary>
+    public static string? EmptyBin()
+    {
+        var b = new BIN { Size = Marshal.SizeOf<BIN>() }; if (SHQueryRecycleBin(null, ref b) == 0 && b.Items == 0) return "Geri Dönüşüm Kutusu zaten boş.";
+        var t = new System.Threading.Thread(() => SHEmptyRecycleBin(default, null, 0)) { IsBackground = true, Name = "Çöp kutusu" }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); return null;
+    }
+
     /// <summary>Uygulama, dosya ya da ms-settings: adresi açar. Hata varsa kullanıcıya gösterilecek metni döndürür.</summary>
     public static string? Open(string target, string? args = null)
     {
@@ -300,14 +326,29 @@ public static class WindowsActions
 
 public sealed class TodoItem { public string Text { get; set; } = ""; public bool Done { get; set; } }
 
-/// <summary>Notlar, yapılacaklar, raf (diskte) ve pano geçmişi (yalnızca bellekte).</summary>
+/// <summary>Kısa adıyla Başlat'tan çağrılan metin ya da site.</summary>
+public sealed class Snip { public string Name { get; set; } = ""; public string Text { get; set; } = ""; }
+/// <summary>Sabitlenen pano öğesi: metin ya da pano klasöründeki bir resim.</summary>
+public sealed class SavedClip { public string Text { get; set; } = ""; public string Image { get; set; } = ""; }
+
+/// <summary>Pano geçmişindeki bir öğe. Sabitlenmedikçe yalnızca bellekte durur.</summary>
+public sealed class Clip
+{
+    public string? Text; public byte[]? Png; public string File = ""; public string Hash = ""; public bool Pinned; public System.Windows.Media.Imaging.BitmapSource? Thumb; public string Size = "";
+    public bool IsImage => Text == null;
+    public byte[]? Bytes() { if (Png != null) return Png; try { return System.IO.File.ReadAllBytes(File); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } }
+}
+
+/// <summary>Notlar, yapılacaklar, raf, hazır metinler (diskte) ve pano geçmişi (sabitlenenler dışında yalnızca bellekte).</summary>
 public sealed class UserData
 {
-    public sealed class Doc { public string Note { get; set; } = ""; public List<TodoItem> Todos { get; set; } = new(); public List<string> Shelf { get; set; } = new(); public List<CalLink> Calendars { get; set; } = new(); public List<Reminder> Reminders { get; set; } = new(); }
+    public sealed class Doc { public string Note { get; set; } = ""; public List<TodoItem> Todos { get; set; } = new(); public List<string> Shelf { get; set; } = new(); public List<CalLink> Calendars { get; set; } = new(); public List<Reminder> Reminders { get; set; } = new(); public List<Snip> Snips { get; set; } = new(); public List<SavedClip> Clips { get; set; } = new(); }
     static string File_ => Path.Combine(SettingsStore.Folder, "veriler.json");
+    static string ClipDir => Path.Combine(SettingsStore.Folder, "pano");
     readonly DispatcherTimer _save;
     public Doc Data { get; private set; } = new();
-    public ObservableCollection<string> Clips { get; } = new();
+    /// <summary>En yenisi başta.</summary>
+    public List<Clip> Clips { get; } = new();
     public event Action? Changed;
 
     public UserData()
@@ -315,16 +356,50 @@ public sealed class UserData
         _save = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(600) };
         _save.Tick += (_, _) => Flush();
     }
-    public void Load() { Data = SettingsStore.ReadJson<Doc>(File_) ?? new(); Data.Todos ??= new(); Data.Shelf ??= new(); Data.Note ??= ""; Data.Calendars ??= new(); Data.Reminders ??= new(); }
+    public void Load()
+    {
+        Data = SettingsStore.ReadJson<Doc>(File_) ?? new(); Data.Todos ??= new(); Data.Shelf ??= new(); Data.Note ??= ""; Data.Calendars ??= new(); Data.Reminders ??= new(); Data.Snips = (Data.Snips ?? new()).Where(x => x is { Name.Length: > 0, Text.Length: > 0 }).ToList(); Data.Clips ??= new();
+        foreach (var c in Data.Clips.Where(c => c != null))
+        {
+            if (!string.IsNullOrEmpty(c.Text)) Clips.Add(new Clip { Text = c.Text, Pinned = true });
+            else if (!string.IsNullOrEmpty(c.Image) && Path.Combine(ClipDir, Path.GetFileName(c.Image)) is var f && File.Exists(f)) Clips.Add(new Clip { File = f, Hash = Path.GetFileNameWithoutExtension(f), Pinned = true });
+        }
+    }
     public void Touch(bool notify = true) { _save.Stop(); _save.Start(); if (notify) Changed?.Invoke(); }
     public void Flush() { if (!_save.IsEnabled) return; _save.Stop(); SettingsStore.WriteJson(File_, Data); }
 
     public void AddClip(string s)
     {
         if (string.IsNullOrWhiteSpace(s) || s.Length > 100_000) return;
-        Clips.Remove(s); Clips.Insert(0, s);
-        while (Clips.Count > 30) Clips.RemoveAt(Clips.Count - 1);
-        Changed?.Invoke();
+        Add(Clips.FirstOrDefault(c => c.Text == s) ?? new Clip { Text = s });
+    }
+    public void AddClip(byte[] png, System.Windows.Media.Imaging.BitmapSource thumb, string size)
+    {
+        var h = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png))[..24].ToLowerInvariant();
+        Add(Clips.FirstOrDefault(c => c.Hash == h) ?? new Clip { Png = png, Hash = h, Thumb = thumb, Size = size });
+    }
+    void Add(Clip c)
+    {
+        Clips.Remove(c); Clips.Insert(0, c);
+        // Resimler çok yer tutar: en çok 12 tane ve toplam 60 MB.
+        int text = 0, img = 0; long bytes = 0; Clips.RemoveAll(x => !x.Pinned && (x.IsImage ? ++img > 12 || (bytes += x.Png?.Length ?? 0) > 60_000_000 && x != c : ++text > 50)); Changed?.Invoke();
+    }
+    public void ClearClips() { Clips.RemoveAll(c => !c.Pinned); Changed?.Invoke(); }
+    public void RemoveClip(Clip c) { if (c.Pinned) PinClip(c, false); Clips.Remove(c); Changed?.Invoke(); }
+    /// <summary>Sabitlenen öğe diske yazılır, sabitlemesi kalkınca silinir.</summary>
+    public string? PinClip(Clip c, bool on)
+    {
+        if (c.Pinned == on) return null;
+        try
+        {
+            if (c.IsImage)
+            {
+                if (on) { Directory.CreateDirectory(ClipDir); c.File = Path.Combine(ClipDir, c.Hash + ".png"); File.WriteAllBytes(c.File, c.Png!); c.Png = null; }
+                else { c.Png = c.Bytes(); if (File.Exists(c.File)) File.Delete(c.File); c.File = ""; }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("pano sabitleme", e); return "Pano öğesi kaydedilemedi: " + e.Message; }
+        c.Pinned = on; Data.Clips = Clips.Where(x => x.Pinned).Select(x => new SavedClip { Text = x.Text ?? "", Image = x.IsImage ? Path.GetFileName(x.File) : "" }).ToList(); Touch(); return null;
     }
     public void AddShelf(IEnumerable<string> files)
     {

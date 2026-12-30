@@ -18,8 +18,12 @@ public enum BannerMode { Windows, Tasi, Gizle }
 public enum StartIcon { Windows, Vurgu, Izgara }
 public enum Corner { SolUst, OrtaUst, SagUst, SolAlt, OrtaAlt, SagAlt }
 
+public enum PinKind { Uygulama, Grup, Klasor }
 public sealed class PinnedApp
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PinKind Kind { get; set; }
+    /// <summary>Gruptaki uygulamalar; yalnızca grup sabitlemesinde dolu.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<PinnedApp>? Apps { get; set; }
     public string Name { get; set; } = "";
     /// <summary>Exe yolu (varsa). Çalışan pencerelerle eşleştirmek için.</summary>
     public string Path { get; set; } = "";
@@ -42,6 +46,8 @@ public sealed class Appearance
     public string Font { get; set; } = "Segoe UI Variable Text";
     public double Scale { get; set; } = 1.0;
     public double AnimationSpeed { get; set; } = 1.0;
+    /// <summary>Windows'un koyu modu, seçilen şehirde güneş batınca açılır, doğunca kapanır.</summary>
+    public bool SunDark { get; set; }
 }
 
 public sealed class IslandOptions
@@ -65,6 +71,12 @@ public sealed class IslandOptions
     public bool VolumePopup { get; set; } = true;
     /// <summary>Caps Lock, mikrofon, ses aygıtı ve şarj değişince kısa bilgi.</summary>
     public bool Events { get; set; } = true;
+    /// <summary>Bir uygulama kamerayı ya da mikrofonu kullanırken nokta ve uygulama adı.</summary>
+    public bool Privacy { get; set; } = true;
+    /// <summary>Kapalı çentikteki çubuklar çalan sesin düzeyine göre oynar.</summary>
+    public bool LiveBars { get; set; } = true;
+    /// <summary>Pano geçmişi resimleri de tutar.</summary>
+    public bool ClipImages { get; set; } = true;
     /// <summary>Şarkı adı LRCLIB'e gönderildiği için kapalı başlar.</summary>
     public bool Lyrics { get; set; }
     public List<string> Pages { get; set; } = new(IslandPages.Default);
@@ -116,6 +128,8 @@ public sealed class DockOptions
     /// <summary>Tepsi simgeleri Kıyı'da açılır; kapalıyken Windows görev çubuğu kısa süre gösterilir.</summary>
     public bool TrayIcons { get; set; }
     public bool ShowDesktopButton { get; set; } = true;
+    /// <summary>Ortam seçme düğmesi; ortam eklenmemişse görünmez.</summary>
+    public bool ShowModes { get; set; } = true;
     public List<PinnedApp> Pins { get; set; } = new();
     public bool PinsSeeded { get; set; }
 }
@@ -129,6 +143,9 @@ public sealed class StartOptions
     public bool WebSearch { get; set; } = true;
     /// <summary>Windows arama dizininde dosya adı arar; internete çıkmaz.</summary>
     public bool FileSearch { get; set; } = true;
+    /// <summary>"50 dolar" yazınca Merkez Bankası kuru indirilir.</summary>
+    public bool Currency { get; set; } = true;
+    public bool Recent { get; set; } = true;
     public List<PinnedApp> Pins { get; set; } = new();
 }
 
@@ -153,6 +170,76 @@ public sealed class WallpaperOptions
     /// <summary>Resimlerin çoğunun geleceği kategori; boşsa hepsi eşit.</summary>
     public string Main { get; set; } = "sehir";
     public string Folder { get; set; } = "";
+    /// <summary>Masaüstünde dönen video; boşsa kapalı.</summary>
+    public string Video { get; set; } = "";
+    public bool VideoOnBattery { get; set; }
+}
+
+/// <summary>Tek tıkla geçilen ortam: tema, duvar kağıdı, çubuk ve araçların o ortamdaki hali.</summary>
+public sealed class Mode
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "";
+    public string Icon { get; set; } = "layers";
+    public string Theme { get; set; } = "";
+    public string Background { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Accent { get; set; } = "";
+    public bool FromWallpaper { get; set; }
+    public string Main { get; set; } = "";
+    public List<string> Categories { get; set; } = new();
+    public string Video { get; set; } = "";
+    public List<PinnedApp> Pins { get; set; } = new();
+    public bool AutoHide { get; set; }
+    public bool Quiet { get; set; }
+    public WidgetOptions Widgets { get; set; } = new();
+
+    static T Copy<T>(T v) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(v, SettingsStore.Json), SettingsStore.Json)!;
+    /// <summary>Şu anki ayarları bu ortama yazar.</summary>
+    public void Take(Settings s)
+    {
+        (Theme, Background, Text, Accent, FromWallpaper) = (s.Look.Theme, s.Look.Background, s.Look.Text, s.Look.Accent, s.Look.FromWallpaper);
+        (Main, Categories, Video) = (s.Wallpaper.Main, s.Wallpaper.Categories.ToList(), s.Wallpaper.Video);
+        (Pins, AutoHide, Quiet, Widgets) = (Copy(s.Dock.Pins), s.Dock.AutoHide, s.Notifications.Quiet, Copy(s.Widgets));
+    }
+    public void Give(Settings s)
+    {
+        (s.Look.Theme, s.Look.Background, s.Look.Text, s.Look.Accent, s.Look.FromWallpaper) = (Theme, Background, Text, Accent, FromWallpaper);
+        (s.Wallpaper.Main, s.Wallpaper.Categories, s.Wallpaper.Video) = (Main, Categories.ToList(), Video);
+        (s.Dock.Pins, s.Dock.AutoHide, s.Notifications.Quiet, s.Widgets) = (Copy(Pins), AutoHide, Quiet, Copy(Widgets));
+    }
+    public Mode Clone(string name, string icon) { var m = Copy(this); m.Id = Guid.NewGuid().ToString("N")[..8]; m.Name = name; m.Icon = icon; return m; }
+}
+
+public static class Modes
+{
+    public static readonly string[] Icons = { "house", "briefcase", "gamepad-2", "film", "music", "moon", "sun", "layers" };
+    public static Mode? Active(Settings s) => s.Modes.FirstOrDefault(m => m.Id == s.Mode);
+
+    /// <summary>İlk ortam eklenirken şu anki hal "Günlük" olarak saklanır, böylece geri dönülebilir.</summary>
+    static Mode Base(Settings s)
+    {
+        if (Active(s) is { } a) { a.Take(s); return a; }
+        var d = new Mode { Name = "Günlük", Icon = "house" }; d.Take(s); s.Modes.Insert(0, d); s.Mode = d.Id; return d;
+    }
+    public static Mode Add(Settings s, string name, string icon) { var m = Base(s).Clone(name, icon); s.Modes.Add(m); return m; }
+
+    /// <summary>Şu anki halin üstüne kurulan hazır ortamlar: İş, Oyun, Film.</summary>
+    public static void AddReady(Settings s, Func<string, (string, string, string)?> theme)
+    {
+        var d = Base(s); void Paint(Mode m, string t) { if (theme(t) is { } c) { m.Theme = t; (m.Background, m.Text, m.Accent) = c; m.FromWallpaper = false; } }
+        void Off(Mode m) { foreach (var w in m.Widgets.Items) w.On = false; }
+        if (s.Modes.All(m => m.Name != "İş")) { var m = d.Clone("İş", "briefcase"); Paint(m, "Derin deniz"); m.Main = "sade"; m.Video = ""; Off(m); foreach (var w in m.Widgets.Items) if (w.Kind is WidgetKind.Saat or WidgetKind.Not) w.On = true; s.Modes.Add(m); }
+        if (s.Modes.All(m => m.Name != "Oyun")) { var m = d.Clone("Oyun", "gamepad-2"); Paint(m, "Kiremit"); m.Main = "oyun"; m.Video = ""; m.Quiet = true; Off(m); s.Modes.Add(m); }
+        if (s.Modes.All(m => m.Name != "Film")) { var m = d.Clone("Film", "film"); Paint(m, "Gece"); m.Main = "sehirgece"; m.Video = ""; m.Quiet = true; m.AutoHide = true; Off(m); s.Modes.Add(m); }
+    }
+
+    /// <summary>Çıkılan ortam son haliyle saklanır, girilen ortam uygulanır. Duvar kağıdı değişmeli mi, onu söyler.</summary>
+    public static bool Switch(Settings s, string id)
+    {
+        if (s.Modes.FirstOrDefault(m => m.Id == id) is not { } to || id == s.Mode) return false;
+        Active(s)?.Take(s); s.Mode = id; to.Give(s); return true;
+    }
 }
 
 public enum WidgetKind { Saat, Hava, Muzik, Not }
@@ -215,6 +302,11 @@ public sealed class Settings
     public WidgetOptions Widgets { get; set; } = new();
     /// <summary>Etkinlikten kaç dakika önce haber verilsin; 0 kapalı.</summary>
     public int CalendarLead { get; set; } = 10;
+    public List<Mode> Modes { get; set; } = new();
+    /// <summary>Etkin ortamın kimliği; ortam kullanılmıyorsa boş.</summary>
+    public string Mode { get; set; } = "";
+    /// <summary>Boş masaüstüne çift tıklamak simgeleri gizler. Fare dinlendiği için kapalı başlar.</summary>
+    public bool HideIconsOnDoubleClick { get; set; }
 
     /// <summary>Elle düzenlenmiş ya da içe aktarılmış dosyadaki uç değerleri güvenli aralığa çeker.</summary>
     public void Normalize()
@@ -237,21 +329,38 @@ public sealed class Settings
         Dock.Radius = Clamp(Dock.Radius, 0, 40, 18);
         Dock.Gap = Clamp(Dock.Gap, 0, 40, 8);
         Dock.MagnifyAmount = Clamp(Dock.MagnifyAmount, 1, 2, 1.35);
-        Dock.Pins = CleanPins(Dock.Pins); Start.Pins = CleanPins(Start.Pins);
+        Dock.Pins = CleanPins(Dock.Pins); Start.Pins = CleanPins(Start.Pins).Where(p => p.Kind == PinKind.Uygulama).ToList();
+        Modes = (Modes ?? new()).Where(m => m != null && !string.IsNullOrWhiteSpace(m.Id)).GroupBy(m => m.Id).Select(g => g.First()).Take(12).ToList(); Mode ??= ""; if (Modes.All(m => m.Id != Mode)) Mode = "";
+        foreach (var m in Modes)
+        {
+            if (string.IsNullOrWhiteSpace(m.Name)) m.Name = "Ortam"; if (!Kiyi.Modes.Icons.Contains(m.Icon)) m.Icon = "layers"; m.Theme ??= ""; m.Video ??= "";
+            m.Background = Hex(m.Background, "#101216"); m.Text = Hex(m.Text, "#F4F3EF"); m.Accent = Hex(m.Accent, "#F2B45C");
+            if (WallpaperFeeds.Find(m.Main ?? "") == null) m.Main = ""; m.Categories = (m.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList(); m.Pins = CleanPins(m.Pins); m.Widgets ??= new(); m.Widgets.Normalize();
+        }
         Start.Width = Clamp(Start.Width, 420, 900, 560);
         Start.Height = Clamp(Start.Height, 400, 900, 600);
         Start.Columns = Math.Clamp(Start.Columns, 4, 9);
         Notifications.Seconds = Clamp(Notifications.Seconds, 2, 20, 5);
         Notifications.MutedApps ??= new();
-        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= ""; if (WallpaperFeeds.Find(Wallpaper.Main ?? "") == null) Wallpaper.Main = "";
+        Wallpaper.Minutes = Math.Clamp(Wallpaper.Minutes, 5, 1440); Wallpaper.Folder ??= ""; Wallpaper.Video ??= ""; if (WallpaperFeeds.Find(Wallpaper.Main ?? "") == null) Wallpaper.Main = "";
         Wallpaper.Categories = (Wallpaper.Categories ?? new()).Where(c => WallpaperFeeds.Find(c) != null).Distinct().ToList();
         Weather.City ??= ""; if (!(Math.Abs(Weather.Lat) <= 90 && Math.Abs(Weather.Lon) <= 180)) { Weather.City = ""; Weather.Lat = Weather.Lon = 0; }
         CalendarLead = Math.Clamp(CalendarLead, 0, 120);
         Hotkeys.Search ??= ""; Hotkeys.Island ??= "";
     }
 
-    static List<PinnedApp> CleanPins(List<PinnedApp>? l) =>
-        (l ?? new()).Where(p => p != null && (!string.IsNullOrEmpty(p.Path) || !string.IsNullOrEmpty(p.AppId))).ToList();
+    static List<PinnedApp> CleanPins(List<PinnedApp>? l)
+    {
+        var res = new List<PinnedApp>();
+        foreach (var p in l ?? new())
+        {
+            if (p == null) continue; p.Name ??= ""; p.Path ??= ""; p.AppId ??= "";
+            // Grubun içinde yalnızca uygulama olur; boşalan grup kalkar.
+            if (p.Kind == PinKind.Grup) { p.Apps = CleanPins(p.Apps).Where(a => a.Kind == PinKind.Uygulama).ToList(); if (p.Apps.Count == 0) continue; if (p.Name.Length == 0) p.Name = "Grup"; } else p.Apps = null;
+            if (p.Kind == PinKind.Klasor ? p.Path.Length > 0 : p.Kind == PinKind.Grup || p.Path.Length > 0 || p.AppId.Length > 0) res.Add(p);
+        }
+        return res;
+    }
 
     static double Clamp(double v, double lo, double hi, double dflt) => double.IsFinite(v) ? Math.Clamp(v, lo, hi) : dflt;
 

@@ -69,3 +69,19 @@ public sealed class LyricsService
     public string? Next() { if (Lines.Count == 0 || _app.Media.State is not { } m) return null; int i = LyricsFeeds.IndexAt(Lines, m.Now + TimeSpan.FromMilliseconds(150)) + 1; return i < Lines.Count ? Lines[i].Text : ""; }
     public void SetDemo(List<LyricLine> l) { Lines = l; Changed?.Invoke(); }
 }
+
+/// <summary>Merkez Bankası kurları. Yalnızca aramaya bir para tutarı yazılınca indirilir; yazılan tutar gönderilmez.</summary>
+public sealed class RateService
+{
+    DateTime _next; bool _busy; public RateFeeds.Rates? Now { get; private set; } public bool Failed { get; private set; }
+    /// <summary>Kur gerekiyorsa indirir; yeni bir sonuç geldiyse true.</summary>
+    public async Task<bool> Need()
+    {
+        if (_busy || DateTime.UtcNow < _next) return false; _busy = true;
+        try { Now = RateFeeds.Parse(await Web.Http.GetStringAsync(RateFeeds.Url)); Failed = false; _next = DateTime.UtcNow.AddHours(2); }
+        catch (Exception e) when (Web.Expected(e) || e is System.Xml.XmlException) { Log.Write("döviz kuru", e); Failed = Now == null; _next = DateTime.UtcNow.AddMinutes(1); }
+        finally { _busy = false; }
+        return true;
+    }
+    public void SetDemo(RateFeeds.Rates r) { Now = r; _next = DateTime.MaxValue; }
+}

@@ -11,7 +11,7 @@ namespace Kiyi.UI;
 /// <summary>Kıyı'nın Başlat paneli: arama, sabitlenenler, tüm uygulamalar, güç düğmesi.</summary>
 public sealed class StartWindow : OverlayWindow
 {
-    readonly App _app; readonly TextBox _box = new() { Tag = "Uygulama ya da dosya ara, işlem yaz (12*3)", FontSize = 15, Padding = new Thickness(14, 10, 14, 10) };
+    readonly App _app; readonly TextBox _box = new() { Tag = "Uygulama, dosya ya da komut ara; 12*3, 50 dolar, 5 km yaz", FontSize = 15, Padding = new Thickness(14, 10, 14, 10) };
     readonly ContentControl _body = new() { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     readonly Border _panel = new() { CornerRadius = new CornerRadius(20), Padding = new Thickness(18), BorderThickness = new Thickness(1) };
     readonly List<(Button B, Action Run)> _hits = new(); int _sel; bool _all; DateTime _closedAt; bool _menu;
@@ -22,7 +22,7 @@ public sealed class StartWindow : OverlayWindow
     {
         _app = app; Title = "Kıyı Başlat"; Content = _panel;
         _panel.SetResourceReference(Border.BackgroundProperty, "BgBrush"); _panel.SetResourceReference(Border.BorderBrushProperty, "FaintBrush");
-        _box.TextChanged += (_, _) => { _files.Clear(); _filesFor = ""; Fill(); _wait.Stop(); if (O.FileSearch && !_app.Demo && Logic.FileQuery(_box.Text) != null) _wait.Start(); };
+        _box.TextChanged += (_, _) => { _sure = ""; _files.Clear(); _filesFor = ""; Fill(); _wait.Stop(); if (O.FileSearch && !_app.Demo && Logic.FileQuery(_box.Text) != null) _wait.Start(); };
         _wait.Tick += (_, _) => { _wait.Stop(); FindFiles(_box.Text.Trim()); };
         PreviewKeyDown += Keys;
         _panel.LayoutUpdated += (_, _) => { if (IsVisible) _glass?.Follow(_panel, Handle, 20); }; IsVisibleChanged += (_, _) => { if (!IsVisible) _glass?.Hide(); };
@@ -73,6 +73,7 @@ public sealed class StartWindow : OverlayWindow
         int sel = _sel; _files = l; _filesFor = q; Fill(); _sel = sel >= _fileAt ? Math.Min(sel + l.Count, _hits.Count - 1) : sel; Mark(); // seçili satır değişmesin
     }
 
+    public void Type(string q) => _box.Text = q;
     void Run(Action a) { Close_(); a(); }
     void Launch(PinnedApp a) => Run(() => _app.Report(WindowsActions.Launch(a)));
 
@@ -95,7 +96,14 @@ public sealed class StartWindow : OverlayWindow
             }
             list = Ui.Scroll(g);
         }
-        list.Margin = new Thickness(0, 8, 0, 0); _body.Content = Ui.Rows("auto,*", head, list);
+        list.Margin = new Thickness(0, 8, 0, 0); _body.Content = !_all && O.Recent && _app.Recent.Items.Count > 0 ? Ui.Rows("auto,*,auto", head, list, RecentRow()) : Ui.Rows("auto,*", head, list);
+    }
+
+    FrameworkElement RecentRow()
+    {
+        var t = Ui.Text("Son kapatılanlar", 12.5, "Dim"); t.Margin = new Thickness(0, 8, 0, 4); var w = new WrapPanel { MaxHeight = 40 };
+        foreach (var a in _app.Recent.Items) { var n = Ui.Text(a.Name, 12.5); n.MaxWidth = 130; n.Margin = new Thickness(8, 0, 0, 0); var b = Ui.Button(Ui.Row(0, AppIcon(a, 18), n), () => Launch(a), "Soft", a.Name + ": yeniden aç"); b.Padding = new Thickness(9, 6, 11, 6); b.Margin = new Thickness(0, 0, 6, 6); Menu(b, a); w.Children.Add(b); }
+        return Ui.Col(0, t, w);
     }
 
     static Image AppIcon(PinnedApp a, double s) { var i = new Image { Width = s, Height = s }; IconService.Get(a.Path, a.AppId, default, x => i.Source = x); return i; }
@@ -125,6 +133,29 @@ public sealed class StartWindow : OverlayWindow
         ("Uygulama kaldır", "ms-settings:appsfeatures", "trash-2"), ("Görev Yöneticisi", "taskmgr.exe", "cpu"), ("Aygıt Yöneticisi", "devmgmt.msc", "hard-drive"), ("Denetim Masası", "control.exe", "sliders-horizontal"),
     };
 
+    string _sure = "";
+    /// <summary>Aramadan çalıştırılan komutlar. Bilgisayarı kapatanlar ikinci bir Enter ister.</summary>
+    IEnumerable<(string Name, string Words, string Icon, bool Ask, Action Run)> Commands()
+    {
+        var s = SettingsStore.Current; var n = s.Notifications; bool dark = WindowsActions.DarkMode, icons = DesktopIcons.Visible;
+        yield return ("Çöpü boşalt", "geri dönüşüm kutusu çöp", "trash-2", false, () => _app.Report(WindowsActions.EmptyBin()));
+        yield return ("Kilitle", "ekranı kilitle", "lock", false, () => Native.LockWorkStation());
+        yield return ("Uyku", "uyut", "moon", false, () => Native.SetSuspendState(false, false, false));
+        yield return ("Yeniden başlat", "restart", "power", true, () => WindowsActions.Open("shutdown.exe", "/r /t 0"));
+        yield return ("Bilgisayarı kapat", "shutdown", "power", true, () => WindowsActions.Open("shutdown.exe", "/s /t 0"));
+        yield return ("Oturumu kapat", "çıkış", "power", true, () => WindowsActions.Open("shutdown.exe", "/l"));
+        yield return (dark ? "Açık moda geç" : "Koyu moda geç", "koyu mod karanlık tema", dark ? "sun" : "moon", false, WindowsActions.ToggleDarkMode);
+        yield return (_app.Audio.Muted ? "Sesi aç" : "Sesi kapat", "sessiz", "volume-x", false, _app.Audio.ToggleMute);
+        if (_app.Audio.HasMic) yield return (_app.Audio.MicMuted ? "Mikrofonu aç" : "Mikrofonu kapat", "mikrofon", "mic", false, _app.Audio.ToggleMic);
+        yield return (n.Quiet ? "Bildirimleri aç" : "Bildirimleri sustur", "sessiz mod rahatsız etme", "bell-off", false, () => { n.Quiet = !n.Quiet; SettingsStore.Commit(); });
+        yield return ("Ekran alıntısı", "ekran görüntüsü", "camera", false, () => WindowsActions.Open("ms-screenclip:"));
+        yield return ("Sonraki duvar kağıdı", "arka plan değiştir", "image", false, _app.NextWallpaper);
+        yield return (icons ? "Masaüstü simgelerini gizle" : "Masaüstü simgelerini göster", "ikonlar", "eye-off", false, DesktopIcons.Toggle);
+        yield return ("Masaüstünü göster", "pencereleri küçült", "monitor", false, () => Native.Press(0x5B, 0x44));
+        foreach (var m in s.Modes.Where(m => m.Id != s.Mode)) yield return (m.Name + " ortamı", "ortam", m.Icon, false, () => _app.SwitchMode(m.Id));
+    }
+    async void NeedRates() { if (await _app.Rates.Need() && IsVisible && Finder.Currency(_box.Text) != null) { int sel = _sel; Fill(); _sel = Math.Clamp(sel, 0, Math.Max(0, _hits.Count - 1)); Mark(); } }
+
     UIElement Results(string q)
     {
         var p = Ui.Col(0);
@@ -135,8 +166,28 @@ public sealed class StartWindow : OverlayWindow
             var b = Ui.Button(Ui.Cols("auto,*", i, c), run); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new Thickness(10, 8, 10, 8); return b;
         }
         if (Logic.Calculate(q) is { } r) { void C() => Run(() => _app.CopyText(r)); Add(Line("check", r, "Enter ile sonucu kopyala", C), C); }
+        else if (Finder.Convert(q) is { } u) { void C() => Run(() => _app.CopyText(u.Result)); Add(Line("arrow-right-left", u.Result, u.Hint + ". Enter ile kopyala", C), C); }
+        if (O.Currency && Finder.Currency(q) is { } cash)
+        {
+            if (!_app.Demo) NeedRates(); var rates = _app.Rates.Now; int put = 0;
+            foreach (var to in cash.To != null ? new[] { cash.To } : cash.From == "TRY" ? new[] { "USD", "EUR" } : new[] { "TRY" })
+                if (rates?.Convert(cash.Amount, cash.From, to) is { } v) { put++; var r2 = $"{v.ToString("#,0.00", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))} {(to == "TRY" ? "TL" : to)}"; void C() => Run(() => _app.CopyText(r2)); Add(Line("coins", r2, $"Merkez Bankası alış kuru, {rates.Date.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))}. Enter ile kopyala", C), C); }
+            if (put == 0) { var t = Ui.Text(_app.Rates.Failed ? "Kur alınamadı. İnternet bağlantını kontrol et." : rates == null ? "Kur alınıyor…" : "Bu para biriminin kuru yok.", 13, "Dim"); t.Margin = new Thickness(14, 8, 10, 8); p.Children.Add(t); }
+        }
+        if (Finder.Timer(q) is { } span) { void Go() => Run(() => _app.Timer.Start(span, "Zamanlayıcı")); Add(Line("timer", $"{Logic.Span(span)} sayaç başlat", "Süre çentikte görünür", Go), Go); }
+        foreach (var x in _app.Data.Data.Snips.Select(x => (x, s: Logic.Score(q, x.Name))).Where(x => x.s > 0).OrderByDescending(x => x.s).Take(4).Select(x => x.x))
+        {
+            var url = Finder.Link(x.Text); void Go() => Run(() => { if (url != null) _app.Report(WindowsActions.Open(url)); else { _app.CopyText(x.Text); if (_app.CanTell) _app.Tell("check", x.Name + " kopyalandı", "Ctrl+V ile yapıştır", 2); } });
+            var one = string.Join(" ", x.Text.Split((char[]?)null, 40, StringSplitOptions.RemoveEmptyEntries)); var b = Line(url != null ? "link" : "text-quote", x.Name, (url != null ? "Aç: " : "Kopyala: ") + (one.Length > 90 ? one[..90] : one), Go);
+            b.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; var m = new ContextMenu(); m.SetResourceReference(FontFamilyProperty, "AppFont"); m.Items.Add(Ui.Item("Metni kopyala", () => Run(() => _app.CopyText(x.Text)))); m.Items.Add(Ui.Item("Düzenle", () => Run(() => _app.ShowSettings("baslat")))); Open(m, b); }; Add(b, Go);
+        }
         var apps = _app.Catalog.All.Select(a => (a, s: Logic.Score(q, a.Name))).Where(x => x.s > 0).OrderByDescending(x => x.s).Take(8).ToList();
         foreach (var (a, _) in apps) Add(Row(a), () => Launch(a));
+        foreach (var x in Commands().Select(c => (c, s: Math.Max(Logic.Score(q, c.Name), q.Length > 2 ? Logic.Score(q, c.Words) / 2 : 0))).Where(x => x.s > 0).OrderByDescending(x => x.s).Take(4).Select(x => x.c))
+        {
+            void Go() { if (x.Ask && _sure != x.Name) { _sure = x.Name; int at = _sel; Fill(); _sel = Math.Min(at, _hits.Count - 1); Mark(); return; } _sure = ""; Run(x.Run); }
+            Add(Line(x.Icon, _sure == x.Name ? x.Name + ": emin misin?" : x.Name, _sure == x.Name ? "Onaylamak için bir daha Enter'a bas ya da tıkla" : "Komut", Go), Go);
+        }
         foreach (var x in Extras.Where(x => Logic.Score(q, x.Name) > 0).Take(3)) { void Go() => Run(() => _app.Report(WindowsActions.Open(x.Uri))); Add(Line(x.Icon, x.Name, "", Go), Go); }
         _fileAt = _hits.Count;
         if (_filesFor == q) foreach (var f in _files) { void Go() => Run(() => _app.Report(WindowsActions.Open(f))); var b = Line(System.IO.Directory.Exists(f) ? "folder" : "file-text", System.IO.Path.GetFileName(f), System.IO.Path.GetDirectoryName(f) ?? "", Go); b.ToolTip = f; b.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; var m = new ContextMenu(); m.SetResourceReference(FontFamilyProperty, "AppFont"); m.Items.Add(Ui.Item("Klasörde göster", () => Run(() => WindowsActions.Open("explorer.exe", $"/select,\"{f}\"")))); m.Items.Add(Ui.Item("Yolu kopyala", () => Run(() => _app.CopyText(f)))); Open(m, b); }; Add(b, Go); }

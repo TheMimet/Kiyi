@@ -275,22 +275,40 @@ public sealed partial class IslandWindow
     }
     static TextBlock Center(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; return t; }
 
-    UIElement Clips() => Live(() =>
+    string _clipFind = "";
+    UIElement Clips()
     {
-        var l = _app.Data.Clips;
-        if (l.Count == 0) return Ui.Empty("clipboard", "Pano geçmişi boş", "Kopyaladığın metinler burada birikir. Yalnızca bellekte tutulur, uygulama kapanınca silinir.");
-        var p = Ui.Col(0);
-        foreach (var s in l)
+        var d = _app.Data; var body = new ContentControl { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var find = new TextBox { Tag = "Panoda ara", FontSize = 13, MaxLength = 100, Text = _clipFind }; var clear = Ui.Button(Ui.Text("Geçmişi temizle", 12), d.ClearClips, "Soft", "Sabitlenenler kalır"); clear.Margin = new Thickness(8, 0, 0, 0);
+        var top = Ui.Cols("*,auto", find, clear); top.Margin = new Thickness(0, 0, 0, 8);
+        void Build()
         {
-            var one = string.Join(" ", s.Split((char[]?)null, 60, StringSplitOptions.RemoveEmptyEntries));
-            var t = Ui.Text(one.Length > 200 ? one[..200] : one, 13);
-            var b = Ui.Button(t, () => { _app.CopyText(s); Close_(); }, "Soft", "Yeniden kopyala"); b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(12, 8, 12, 8);
-            var row = Ui.Cols("*,auto", b, Ui.IconButton("x", "Sil", () => { l.Remove(s); _refresh?.Invoke(); }, 13, 8)); row.Margin = new Thickness(0, p.Children.Count > 0 ? 6 : 0, 0, 0);
-            p.Children.Add(row);
+            top.Visibility = d.Clips.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            if (d.Clips.Count == 0) { body.Content = Ui.Empty("clipboard", "Pano geçmişi boş", "Kopyaladığın metin ve resimler burada birikir. Sabitlemediklerin yalnızca bellekte tutulur, uygulama kapanınca silinir."); return; }
+            var q = _clipFind.Trim(); var fold = Logic.Fold(q); var l = d.Clips.Where(c => q.Length == 0 || (c.Text != null ? Logic.Fold(c.Text).Contains(fold) : "resim".StartsWith(fold, StringComparison.Ordinal))).OrderByDescending(c => c.Pinned).ToList();
+            if (l.Count == 0) { body.Content = Ui.Empty("search", "Panoda bulunamadı"); return; }
+            var p = Ui.Col(0);
+            foreach (var c in l)
+            {
+                FrameworkElement inner;
+                if (c.Text is { } s) { var one = string.Join(" ", s.Split((char[]?)null, 60, StringSplitOptions.RemoveEmptyEntries)); inner = Ui.Text(one.Length > 200 ? one[..200] : one, 13); }
+                else
+                {
+                    var img = new Image { Height = 52, MaxWidth = 150, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left }; if (c.Thumb != null) img.Source = c.Thumb; else LoadThumb(c, img); var t = Ui.Text(c.Size.Length > 0 ? c.Size : "Resim", 12, "Dim"); t.Margin = new Thickness(12, 0, 0, 0); inner = Ui.Row(0, img, t);
+                }
+                var b = Ui.Button(inner, () => { _app.CopyClip(c); Close_(); }, "Soft", "Yeniden kopyala"); b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(12, 8, 12, 8);
+                var pin = Ui.IconButton("pin", c.Pinned ? "Sabitlemeyi kaldır" : "Sabitle, kapanınca da kalsın", () => _app.Report(d.PinClip(c, !c.Pinned)), 14, 8); pin.SetResourceReference(ForegroundProperty, c.Pinned ? "AccentBrush" : "DimBrush");
+                var row = Ui.Cols("*,auto,auto", b, pin, Ui.IconButton("x", "Sil", () => d.RemoveClip(c), 13, 8)); row.Margin = new Thickness(0, p.Children.Count > 0 ? 6 : 0, 0, 0); p.Children.Add(row);
+            }
+            body.Content = Ui.Scroll(p);
         }
-        var clear = Ui.Button(Ui.Text("Geçmişi temizle", 12), () => { l.Clear(); _refresh?.Invoke(); }, "Soft"); clear.HorizontalAlignment = HorizontalAlignment.Right; clear.Margin = new Thickness(0, 8, 0, 0);
-        return Ui.Rows("*,auto", Ui.Scroll(p), clear);
-    });
+        find.TextChanged += (_, _) => { _clipFind = find.Text; Build(); }; _refresh = Build; Build(); return Ui.Rows("auto,*", top, body);
+    }
+    static async void LoadThumb(Clip c, Image img)
+    {
+        try { var t = await System.Threading.Tasks.Task.Run(() => c.Bytes() is { } b ? App.ClipThumb(b) : null); if (t != null) img.Source = c.Thumb = t; }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { Log.Write("pano resmi okunamadı: " + e.GetType().Name); }
+    }
 
     UIElement Shelf() => Live(() =>
     {

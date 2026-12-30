@@ -69,7 +69,31 @@ public sealed partial class IslandWindow : OverlayWindow
         app.Timer.Changed += () => { UpdateIdle(); if (_page == "zamanlayici") _refresh?.Invoke(); };
         app.Timer.Finished += l => { System.Media.SystemSounds.Exclamation.Play(); ShowBanner("timer", l.Length > 0 ? l : "Zamanlayıcı", "Süre doldu", null, 8); };
         app.Audio.Changed += outside => { if (outside && O.VolumePopup && _mode != Mode.Open) ShowVolume(); if (_page == "kontrol" || _page == "muzik") _tick?.Invoke(); };
-        app.Shell.Changed += OnShell;
+        app.Shell.Changed += OnShell; app.Privacy.Changed += OnPrivacy; _beatT.Tick += (_, _) => Beat();
+    }
+
+    // ---- Kamera ve mikrofon ----
+    static readonly Brush CameraDot = Frozen(0x34, 0xC7, 0x59), MicDot = Frozen(0xFF, 0x9F, 0x0A);
+    static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
+    void OnPrivacy(string? cam, string? mic)
+    {
+        var p = _app.Privacy; UpdateIdle(); if (_mode == Mode.Idle) SetMode(Mode.Idle);
+        if (p.Camera != null && cam == null) ShowBanner("video", p.Camera, p.Mic != null ? "Kamerayı ve mikrofonu kullanıyor" : "Kamerayı kullanıyor", null, 3); else if (p.Mic != null && mic == null && p.Camera == null) ShowBanner("mic", p.Mic, "Mikrofonu kullanıyor", null, 3);
+    }
+    FrameworkElement PrivacyMark(bool name)
+    {
+        var p = _app.Privacy; bool cam = p.Camera != null; var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = cam ? CameraDot : MicDot, VerticalAlignment = VerticalAlignment.Center };
+        var r = Ui.Row(6, dot, Ui.Icon(cam ? "video" : "mic", 14)); if (name) { var t = Ui.Text(p.Camera ?? p.Mic!, 12.5); t.MaxWidth = 120; r.Children.Add(t); t.Margin = new Thickness(6, 0, 0, 0); } r.ToolTip = $"{p.Camera ?? p.Mic} {(cam ? "kamerayı" : "mikrofonu")} kullanıyor"; r.VerticalAlignment = VerticalAlignment.Center; return r;
+    }
+
+    // ---- Müzik çubukları ----
+    readonly DispatcherTimer _beatT = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(66) }; readonly double[] _lv = new double[4]; double _loud = .1; bool _metered; readonly Random _rnd = new();
+    /// <summary>Tek bir ses düzeyinden dört çubuk: her biri farklı hızda yükselip iner.</summary>
+    void Beat()
+    {
+        if (_bars.Length == 0 || _app.Audio.Peak() is not { } p) { _metered = false; _beatT.Stop(); return; }
+        _loud = Math.Max(Math.Max(p, .02), _loud * .997); double v = Math.Min(1, p / _loud);
+        for (int i = 0; i < _bars.Length; i++) { double to = v * (.55 + .45 * _rnd.NextDouble()); _lv[i] += (to - _lv[i]) * (to > _lv[i] ? .75 - i * .08 : .28 + i * .05); _bars[i].Height = 3 + 13 * _lv[i]; }
     }
 
     static T? FindParent<T>(DependencyObject? d) where T : DependencyObject
@@ -124,14 +148,14 @@ public sealed partial class IslandWindow : OverlayWindow
             _ => (O.Width, O.Height)
         };
     }
-    bool Busy => O.ShowMedia && _app.Media.State is { Playing: true } || _app.Timer.Active;
+    bool Busy => O.ShowMedia && _app.Media.State is { Playing: true } || _app.Timer.Active || _app.Privacy.Any; bool _wasBusy;
 
     void SetMode(Mode m, bool instant = false)
     {
         bool opening = m == Mode.Open && _mode != Mode.Open;
         _mode = m;
         var (w, h) = SizeFor(m);
-        bool line = h < 10;
+        bool line = h < 10; if (line && _app.Privacy.Any) _shell.Background = _app.Privacy.Camera != null ? CameraDot : MicDot; else _shell.SetResourceReference(Border.BackgroundProperty, "BgBrush");
         double r = m == Mode.Idle ? Math.Min(O.Radius, h / (O.Style == IslandStyle.Centik ? 1.2 : 2)) : Math.Max(O.Radius, 22);
         _shell.CornerRadius = O.Style == IslandStyle.Centik ? new CornerRadius(0, 0, r, r) : new CornerRadius(r);
         _earL.Opacity = _earR.Opacity = line ? 0 : 1;
@@ -202,7 +226,9 @@ public sealed partial class IslandWindow : OverlayWindow
     {
         if (O.Monitor == MonitorChoice.ImleciTakipEt && _mode == Mode.Idle && Native.GetCursorPos(out var p) && Native.MonitorFromPoint(p, 2) != _monitor) { Position(); OnShell(); }
         if (_time != null) { var t = ClockText(); if (_time.Text != t) _time.Text = t; }
-        if (_bars.Length > 0 && _mode == Mode.Idle && !_thin && IsVisible)
+        bool seen = _bars.Length > 0 && _mode == Mode.Idle && !_thin && IsVisible, live = seen && O.LiveBars && !_app.Demo && !(_app.Status.HasBattery && !_app.Status.Charging);
+        if (live && !_beatT.IsEnabled && _app.Audio.Peak() != null) { _metered = true; _beatT.Start(); } else if (!live) { _beatT.Stop(); _metered = false; }
+        if (seen && !_metered)
         {
             _beat++;
             for (int i = 0; i < _bars.Length; i++) _bars[i].Height = 4 + 10 * Math.Abs(Math.Sin(_beat * .9 + i * 1.7));
@@ -222,9 +248,9 @@ public sealed partial class IslandWindow : OverlayWindow
     void UpdateIdle()
     {
         var m = O.ShowMedia && _app.Media.State is { Playing: true } s ? s : null;
-        var sig = $"{m?.Title}|{m?.Art?.GetHashCode()}|{_app.Notices.Unread}|{_app.Timer.Active}|{_app.Timer.Paused}|{O.Idle}|{DateTime.Today}|{(W.InIsland ? _app.Weather.Now?.Temp : null):0}|{_app.Weather.Now?.Code}";
+        var sig = $"{m?.Title}|{m?.Art?.GetHashCode()}|{_app.Notices.Unread}|{_app.Timer.Active}|{_app.Timer.Paused}|{O.Idle}|{DateTime.Today}|{(W.InIsland ? _app.Weather.Now?.Temp : null):0}|{_app.Weather.Now?.Code}|{_app.Privacy.Camera}|{_app.Privacy.Mic}";
         if (sig == _idleSig) return;
-        bool wasBusy = _bars.Length > 0 || _idleSig.Contains("|True|"); _idleSig = sig;
+        bool wasBusy = _wasBusy; _wasBusy = Busy; _idleSig = sig;
         _idle.Children.Clear(); _bars = Array.Empty<Border>();
 
         _time = Ui.Text(ClockText(), 13, "Text", FontWeights.SemiBold);
@@ -245,6 +271,7 @@ public sealed partial class IslandWindow : OverlayWindow
         {
             var bars = Ui.Row(2.5); _bars = new Border[4];
             for (int i = 0; i < 4; i++) { var b = new Border { Width = 3, Height = 6, CornerRadius = new CornerRadius(1.5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(i > 0 ? 2.5 : 0, 0, 0, 0) }; b.SetResourceReference(Border.BackgroundProperty, "AccentBrush"); _bars[i] = b; bars.Children.Add(b); }
+            if (_app.Privacy.Any) { var mark = PrivacyMark(false); mark.Margin = new Thickness(0, 0, 10, 0); right.Children.Insert(0, mark); }
             bars.Height = 16; bars.Margin = new Thickness(8, 0, 10, 0);
             var t = Ui.Text(m.Title, 12.5); t.Margin = new Thickness(8, 0, 0, 0);
             var g = Ui.Cols("auto,*,auto,auto", Ui.Image(m.Art, 22, 6, "music"), t, bars, right); g.Margin = new Thickness(10, 0, 14, 0);
@@ -253,7 +280,8 @@ public sealed partial class IslandWindow : OverlayWindow
         else
         {
             var row = Ui.Row(10);
-            if (O.Idle == IdleContent.SaatVeTarih && !_app.Timer.Active) row.Children.Add(Ui.Text(DateTime.Now.ToString("d MMM ddd", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")), 12.5, "Dim"));
+            if (_app.Privacy.Any) row.Children.Add(PrivacyMark(true));
+            else if (O.Idle == IdleContent.SaatVeTarih && !_app.Timer.Active) row.Children.Add(Ui.Text(DateTime.Now.ToString("d MMM ddd", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")), 12.5, "Dim"));
             right.Margin = new Thickness(row.Children.Count > 0 ? 9 : 0, 0, 0, 0); row.Children.Add(right);
             if (W.InIsland && !_app.Timer.Active && _app.Weather.Now is { } now) { var ic = Ui.Icon(WeatherFeeds.Describe(now.Code, now.Day).Icon, 14, "Accent"); ic.Margin = new Thickness(10, 0, 4, 0); row.Children.Add(ic); row.Children.Add(Ui.Text(WeatherFeeds.Deg(now.Temp), 12.5, "Dim")); }
             row.HorizontalAlignment = HorizontalAlignment.Center; row.VerticalAlignment = VerticalAlignment.Center;

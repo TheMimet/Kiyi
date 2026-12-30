@@ -73,6 +73,12 @@ public sealed class App : Application
     public RadioService Radios { get; private set; } = null!;
     public BrightnessService Brightness { get; private set; } = null!;
     public WinKeyHook WinKey { get; private set; } = null!;
+    public PrivacyService Privacy { get; private set; } = null!;
+    public SunService Daylight { get; private set; } = null!;
+    public DesktopClick Clicks { get; private set; } = null!;
+    public RecentApps Recent { get; private set; } = null!;
+    public RateService Rates { get; } = new();
+    public LiveWall Video { get; private set; } = null!;
     EventService? _events;
     public string LastPage { get; set; } = "takvim";
     public IslandWindow Island { get; private set; } = null!;
@@ -80,7 +86,7 @@ public sealed class App : Application
     public bool StartOpen => StartPanel?.IsVisible == true;
 
     readonly List<DockWindow> _docks = new(); readonly Dictionary<int, string> _hot = new(); readonly HashSet<string> _hotBad = new();
-    SettingsWindow? _settings; Forms.NotifyIcon? _tray; HwndSource? _msg; ToastMover? _toast; DispatcherTimer? _guard; uint _shellMsg, _barMsg; bool _quitting; string _own = "";
+    SettingsWindow? _settings; Forms.NotifyIcon? _tray; HwndSource? _msg; ToastMover? _toast; DispatcherTimer? _guard; uint _shellMsg, _barMsg, _own; bool _quitting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -99,6 +105,7 @@ public sealed class App : Application
         Shell = new ShellMonitor(Dispatcher); Media = new MediaService(Dispatcher); Audio = new AudioService(); Status = new SystemStatus(); Timer = new TimerService(); Data = new UserData(); Wallpapers = new WallpaperService(Dispatcher);
         Weather = new WeatherService(Dispatcher); Lyrics = new LyricsService(this); Calendar = new CalendarService(this); Load = new LoadProbe(this); Tray = new TrayHost(this); Updates = new Updater(this); Radios = new RadioService(Dispatcher); Brightness = new BrightnessService(Dispatcher);
         WinKey = new WinKeyHook(Dispatcher); WinKey.Start += () => StartPanel.Toggle(FirstDock); WinKey.Number += n => FirstDock?.Activate(n); Wallpapers.Changed += WallColours;
+        Privacy = new PrivacyService(this); Daylight = new SunService(this); Clicks = new DesktopClick(Dispatcher); Recent = new RecentApps(this); Video = new LiveWall(this);
         Notices = new NotificationService(Dispatcher) { NameOf = Catalog.NameOf };
         if (!Demo) Data.Load();
         Island = new IslandWindow(this); StartPanel = new StartWindow(this); _toast = new ToastMover();
@@ -142,7 +149,7 @@ public sealed class App : Application
         Theme.Apply(); var s = SettingsStore.Current; if (!Demo) Tray.Apply(s.Dock is { Enabled: true, TrayIcons: true, ShowTrayButton: true });
         ApplyDocks(); ApplyWidgets();
         if (s.Island.Enabled) { Island.Show(); Island.ApplySettings(); } else Island.Hide();
-        if (!Demo) { _toast!.Apply(); Hotkeys(); WinKey.Apply(s.Hotkeys.WinKey, s.Hotkeys.WinNumbers && s.Dock.Enabled); Weather.Refresh(); WallColours(); }
+        if (!Demo) { _toast!.Apply(); Hotkeys(); WinKey.Apply(s.Hotkeys.WinKey, s.Hotkeys.WinNumbers && s.Dock.Enabled); Weather.Refresh(); WallColours(); Privacy.Apply(s.Island.Privacy); Daylight.Apply(); Clicks.Apply(s.HideIconsOnDoubleClick); Video.Apply(); }
         Lyrics.Check();
     }
 
@@ -197,7 +204,7 @@ public sealed class App : Application
     public DockWindow? FirstDock => _docks.FirstOrDefault();
     public int DockCount => _docks.Count;
 
-    void OnDisplay(object? s, EventArgs e) => Dispatcher.BeginInvoke(() => { CloseDocks(); ApplySettings(); });
+    void OnDisplay(object? s, EventArgs e) => Dispatcher.BeginInvoke(() => { CloseDocks(); ApplySettings(); if (!Demo) Video.Restart(); });
     void OnPreference(object? s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
         if (e.Category is Microsoft.Win32.UserPreferenceCategory.Desktop or Microsoft.Win32.UserPreferenceCategory.General) Dispatcher.BeginInvoke(WallColours);
@@ -256,10 +263,38 @@ public sealed class App : Application
     public void TestNotice() => Island.ShowBanner("bell", "Örnek bildirim", "Yeni bildirimler burada böyle görünecek", null, SettingsStore.Current.Notifications.Seconds);
     public void Report(string? problem) { if (problem == null) return; if (SettingsStore.Current.Island.Enabled) Island.ShowBanner("info", "Kıyı", problem, null, 6); else _tray?.ShowBalloonTip(5000, "Kıyı", problem, Forms.ToolTipIcon.Warning); }
 
-    public void CopyText(string s)
+    public void CopyText(string s) => Copy(s);
+    void Copy(object o)
     {
-        _own = s;
-        try { Clipboard.SetDataObject(s, true); } catch (System.Runtime.InteropServices.COMException) { Report("Pano başka bir uygulama tarafından kullanılıyor, tekrar dene."); }
+        try { Clipboard.SetDataObject(o, true); _own = Native.GetClipboardSequenceNumber(); } catch (System.Runtime.InteropServices.COMException) { Report("Pano başka bir uygulama tarafından kullanılıyor, tekrar dene."); }
+    }
+    public void CopyClip(Clip c)
+    {
+        if (c.Text != null) { Copy(c.Text); return; }
+        if (c.Bytes() is not { } b) { Report("Resim dosyası bulunamadı."); return; }
+        try
+        {
+            var img = System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(b), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            var d = new DataObject(); d.SetImage(img); d.SetData("PNG", new MemoryStream(b), false); Copy(d);
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException) { Report("Resim okunamadı."); }
+    }
+
+    // ---- Ortamlar ----
+    public List<System.Windows.Controls.MenuItem> ModeItems()
+    {
+        var s = SettingsStore.Current; var l = s.Modes.Select(m => Ui.Item(m.Id == s.Mode ? m.Name + " (açık)" : m.Name, () => SwitchMode(m.Id), m.Id != s.Mode)).ToList(); l.Add(Ui.Item("Ortamları düzenle", () => ShowSettings("ortam"))); return l;
+    }
+    public System.Windows.Controls.MenuItem? ModeMenu()
+    {
+        if (SettingsStore.Current.Modes.Count == 0) return null; var m = new System.Windows.Controls.MenuItem { Header = "Ortam" }; foreach (var i in ModeItems()) m.Items.Add(i); return m;
+    }
+    /// <summary>Tema, çubuk, araçlar ve duvar kağıdını birlikte değiştirir.</summary>
+    public async void SwitchMode(string id)
+    {
+        var s = SettingsStore.Current; var from = s.Mode; var was = s.Wallpaper.Main; if (!Modes.Switch(s, id)) return;
+        SettingsStore.Commit(); var m = Modes.Active(s)!; if (Demo) return; if (CanTell) Tell(m.Icon, m.Name + " ortamı", "Tema, çubuk, araçlar ve duvar kağıdı değişti", 3);
+        Report(await Wallpapers.ForMode(from, id, s.Wallpaper.Main != was)); Settle(TimeSpan.FromSeconds(6));
     }
 
     // ---- Windows iletileri: kısayollar, pano, pencere olayları ----
@@ -275,21 +310,48 @@ public sealed class App : Application
         if (msg == 0x312 && _hot.TryGetValue(w.ToInt32(), out var what)) { handled = true; if (what == "search") StartPanel.Toggle(FirstDock); else if (SettingsStore.Current.Island.Enabled) Island.Toggle(); }
         else if (msg == 0x31D) Dispatcher.BeginInvoke(ReadClipboard, DispatcherPriority.Background);
         else if (_shellMsg != 0 && msg == _shellMsg) { if ((w.ToInt64() & 0xFFFF) == 0x8006) Shell.Flash(l); else Shell.Refresh(); }
-        else if (_barMsg != 0 && msg == _barMsg) { TaskbarController.OnExplorerRestart(); foreach (var d in _docks) d.ReRegister(); }
+        else if (_barMsg != 0 && msg == _barMsg) { TaskbarController.OnExplorerRestart(); foreach (var d in _docks) d.ReRegister(); Video.Restart(); }
         return IntPtr.Zero;
     }
     void ReadClipboard()
     {
         try
         {
-            var d = Clipboard.GetDataObject(); if (d == null || !d.GetDataPresent(DataFormats.UnicodeText)) return;
+            var seq = Native.GetClipboardSequenceNumber(); if (seq == _own) return; // kendi kopyamız
+            var d = Clipboard.GetDataObject(); if (d == null) return;
             // Parola yöneticileri kopyayı bu işaretlerle korur; geçmişe alma.
             if (d.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false) || d.GetDataPresent("Clipboard Viewer Ignore", false)) return;
             if (d.GetDataPresent("CanIncludeInClipboardHistory", false) && d.GetData("CanIncludeInClipboardHistory", false) is MemoryStream m && m.ReadByte() == 0) return;
-            if (d.GetData(DataFormats.UnicodeText) is string s && s != _own) Data.AddClip(s); _own = "";
+            if (d.GetDataPresent(DataFormats.UnicodeText)) { if (d.GetData(DataFormats.UnicodeText) is string s) Data.AddClip(s); return; }
+            if (!SettingsStore.Current.Island.ClipImages || d.GetDataPresent(DataFormats.FileDrop)) return;
+            if (d.GetDataPresent("PNG", false) && d.GetData("PNG", false) is MemoryStream png) KeepImage(null, png.ToArray());
+            else if (d.GetDataPresent(DataFormats.Bitmap) && Clipboard.GetImage() is { } b) { b.Freeze(); KeepImage(b, null); }
         }
         catch (System.Runtime.InteropServices.ExternalException) { } // pano o an meşgul
-        catch (OutOfMemoryException) { }
+        catch (Exception e) when (e is OutOfMemoryException or NotSupportedException or ArgumentException) { }
+    }
+    /// <summary>Resmi arka planda sıkıştırıp küçük görüntüsünü çıkarır.</summary>
+    async void KeepImage(System.Windows.Media.Imaging.BitmapSource? b, byte[]? png)
+    {
+        try
+        {
+            var (data, thumb, size) = await System.Threading.Tasks.Task.Run(() =>
+            {
+                if (png == null)
+                {
+                    // Panodaki bit eşlemin saydamlık kanalı çoğu zaman boştur; olduğu gibi alınırsa resim görünmez olur.
+                    var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(new System.Windows.Media.Imaging.FormatConvertedBitmap(b!, System.Windows.Media.PixelFormats.Bgr24, null, 0))); using var o = new MemoryStream(); e.Save(o); png = o.ToArray();
+                }
+                var f = System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(png), System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None);
+                return (png, ClipThumb(png), $"{f.PixelWidth} × {f.PixelHeight}");
+            });
+            if (data.Length <= 25_000_000) Data.AddClip(data, thumb, size);
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException or OutOfMemoryException or System.Runtime.InteropServices.COMException or InvalidOperationException) { Log.Write("panodaki resim: " + e.GetType().Name); }
+    }
+    public static System.Windows.Media.Imaging.BitmapSource ClipThumb(byte[] png)
+    {
+        var t = new System.Windows.Media.Imaging.BitmapImage(); t.BeginInit(); t.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; t.DecodePixelHeight = 120; t.StreamSource = new MemoryStream(png); t.EndInit(); t.Freeze(); return t;
     }
 
     bool _hotOff;
@@ -312,6 +374,8 @@ public sealed class App : Application
     {
         var m = new Forms.ContextMenuStrip();
         m.Items.Add("Ayarlar", null, (_, _) => ShowSettings());
+        var modes = new Forms.ToolStripMenuItem("Ortam"); m.Items.Add(modes);
+        m.Opening += (_, _) => { var s = SettingsStore.Current; modes.Visible = s.Modes.Count > 0; modes.DropDownItems.Clear(); foreach (var x in s.Modes) modes.DropDownItems.Add(new Forms.ToolStripMenuItem(x.Name, null, (_, _) => SwitchMode(x.Id)) { Checked = x.Id == s.Mode }); };
         m.Items.Add("Sonraki duvar kağıdı", null, (_, _) => NextWallpaper());
         m.Items.Add("Kıyı çubuğunu aç/kapat", null, (_, _) => { SettingsStore.Current.Dock.Enabled = !SettingsStore.Current.Dock.Enabled; SettingsStore.Commit(); });
         m.Items.Add("Çıkış", null, (_, _) => Quit());
@@ -321,16 +385,16 @@ public sealed class App : Application
     }
     /// <summary>Haber şu an görülebilir mi? Çentik kapalıysa Windows'un tepsi bildirimi kullanılır.</summary>
     public bool CanTell => !SettingsStore.Current.Island.Enabled || Island.CanBanner;
-    public void Tell(string icon, string title, string body)
+    public void Tell(string icon, string title, string body, double seconds = 12)
     {
-        if (SettingsStore.Current.Island.Enabled) Island.ShowBanner(icon, title, body, null, 12); else _tray?.ShowBalloonTip(10000, title, body, Forms.ToolTipIcon.None);
+        if (SettingsStore.Current.Island.Enabled) Island.ShowBanner(icon, title, body, null, seconds); else _tray?.ShowBalloonTip(10000, title, body, Forms.ToolTipIcon.None);
     }
     public void ShowMenu() => _tray?.ContextMenuStrip?.Show(Forms.Cursor.Position);
 
     void Cleanup()
     {
         if (_quitting) return; _quitting = true;
-        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Weather.Stop(); Calendar.Stop(); Updates.Stop(); _events?.Stop(); WinKey.Stop(); Shell.Stop(); _toast?.Undo(); foreach (var w in _widgets) w.Close(); _widgets.Clear(); CloseDocks(); if (!Demo) Tray.Stop(); if (!Demo) TaskbarController.Restore();
+        Data.Flush(); Notices.Stop(); Wallpapers.Stop(); Weather.Stop(); Calendar.Stop(); Updates.Stop(); _events?.Stop(); WinKey.Stop(); Clicks.Stop(); Privacy.Apply(false); Daylight.Stop(); Video.Stop(); Shell.Stop(); _toast?.Undo(); foreach (var w in _widgets) w.Close(); _widgets.Clear(); CloseDocks(); if (!Demo) Tray.Stop(); if (!Demo) TaskbarController.Restore();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_msg != null && !Demo) { Native.DeregisterShellHookWindow(_msg.Handle); Native.RemoveClipboardFormatListener(_msg.Handle); }
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreference;

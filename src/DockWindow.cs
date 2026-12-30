@@ -11,7 +11,7 @@ using System.Windows.Threading;
 namespace Kiyi.UI;
 
 /// <summary>Windows görev çubuğunun yerine geçen çubuk. Her ekran için bir tane açılabilir.</summary>
-public sealed class DockWindow : OverlayWindow
+public sealed partial class DockWindow : OverlayWindow
 {
     const string PinFormat = "KiyiSabit";
 
@@ -49,12 +49,16 @@ public sealed class DockWindow : OverlayWindow
         _root.RenderTransform = _slide; Content = _root;
         MouseMove += (_, e) => Magnify(e.GetPosition(_apps)); MouseLeave += (_, _) => Magnify(null);
         MouseRightButtonUp += (_, e) => { if (!e.Handled) { e.Handled = true; ShowMenu(BarMenu()); } };
+        // Çubuğun boş yerine bırakılan klasör sabitlenir.
+        DragOver += (_, e) => { if (!e.Handled) { e.Effects = Folders(e).Any() ? DragDropEffects.Link : DragDropEffects.None; e.Handled = true; } };
+        Drop += (_, e) => { if (e.Handled) return; e.Handled = true; bool any = false; foreach (var f in Folders(e).Take(4).ToList()) any |= PinFolder(f); if (any) { SettingsStore.Save(); _app.SyncDocks(); } };
         _popOpen.Tick += (_, _) => { _popOpen.Stop(); if (_popItem is { } i && i.Root.IsMouseOver) OpenPopup(i); };
         _popClose.Tick += (_, _) => { bool over = _popup.Child is { IsMouseOver: true } || _popItem?.Root.IsMouseOver == true || _trayOpen && _trayBtn?.IsMouseOver == true; _popOut = over ? 0 : _popOut + 1; if (_popOut >= 3) ClosePopup(); };
         _tick.Tick += (_, _) => { foreach (var t in _statusTicks) t(); AutoHideTick(); GlassTick(); }; _bg.LayoutUpdated += (_, _) => GlassTick(); app.Tray.Changed += OnTray;
         app.Shell.Changed += Sync; app.Notices.Changed += OnNotices; app.Audio.Changed += OnAudio; app.Catalog.Changed += Sync;
         Closed += (_, _) => { app.Shell.Changed -= Sync; app.Notices.Changed -= OnNotices; app.Audio.Changed -= OnAudio; app.Catalog.Changed -= Sync; _tick.Stop(); ClosePopup(); RemoveAppBar(); app.Tray.Changed -= OnTray; _glass?.Dispose(); _glass = null; _gone = true; };
     }
+    static IEnumerable<string> Folders(DragEventArgs e) => (e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null)?.Where(System.IO.Directory.Exists) ?? Enumerable.Empty<string>();
     Glass? _glass; bool _gone, _glassOn;
     void GlassTick()
     {
@@ -194,7 +198,7 @@ public sealed class DockWindow : OverlayWindow
         {
             var mine = wins.Where(w => !used.Contains(w.Hwnd) && Logic.SameApp(p, w.AppId, w.Exe)).ToList();
             foreach (var w in mine) used.Add(w.Hwnd);
-            var it = Ensure("pin:" + p.AppId + "|" + p.Path, p.Name, p.Path, p.AppId, default); it.Pin = p; it.Windows = mine; order.Add(it);
+            var it = Ensure(PinKey(p), p.Name, p.Path, p.AppId, default); it.Pin = p; it.Windows = mine; order.Add(it);
         }
         foreach (var g in wins.Where(w => !used.Contains(w.Hwnd)).GroupBy(w => w.Key))
         {
@@ -209,7 +213,7 @@ public sealed class DockWindow : OverlayWindow
             at++; Paint(it);
         }
         FitIcons(order.Count);
-        if (_popup.IsOpen && _popItem is { } open) { if (open.Windows.Count == 0) ClosePopup(); else OpenPopup(open); }
+        if (_popup.IsOpen && !_folderOpen && _popItem is { } open) { if (open.Windows.Count == 0) ClosePopup(); else OpenPopup(open); } else if (_folderOpen && _popItem is { } fo && !_items.ContainsValue(fo)) ClosePopup();
     }
 
     string AppName(WindowInfo w)
@@ -262,8 +266,8 @@ public sealed class DockWindow : OverlayWindow
         root.Children.Add(glow); root.Children.Add(body); root.Children.Add(dots); root.Children.Add(badge);
         it = _items[key] = new Item { Key = key, Root = root, Img = img, Zoom = zoom, Dots = dots, Glow = glow, Badge = badge, Label = label, Name = name };
         var item = it;
-        img.Source = null; IconService.Get(path, id, hwnd, s => { if (s != null) img.Source = s; else ReplaceWithLetter(item); });
-        root.MouseEnter += (_, _) => { if (_popup.IsOpen) { _popItem = item; OpenPopup(item); } else { _popItem = item; _popOpen.Stop(); _popOpen.Start(); } };
+        img.Source = null; if (key.StartsWith("grup:", StringComparison.Ordinal) && O.Pins.FirstOrDefault(x => x.Kind == PinKind.Grup && PinKey(x) == key) is { } grp) GroupIcon(grp.Apps!, s => img.Source = s); else IconService.Get(path, id, hwnd, s => { if (s != null) img.Source = s; else ReplaceWithLetter(item); });
+        root.MouseEnter += (_, _) => { if (_folderOpen && _popItem == item) return; if (_popup.IsOpen) { _popItem = item; OpenPopup(item); } else { _popItem = item; _popOpen.Stop(); _popOpen.Start(); } };
         root.MouseLeave += (_, _) => { _popOpen.Stop(); item.Down = null; };
         root.MouseLeftButtonDown += (_, ev) => item.Down = ev.GetPosition(root);
         root.MouseLeftButtonUp += (_, ev) => { if (item.Down == null) return; item.Down = null; ev.Handled = true; Click(item); };
@@ -280,7 +284,7 @@ public sealed class DockWindow : OverlayWindow
             item.Down = null; ClosePopup(); DragDrop.DoDragDrop(root, new DataObject(PinFormat, item.Key), DragDropEffects.Move);
         };
         root.AllowDrop = true;
-        root.DragOver += (_, ev) => { ev.Effects = ev.Data.GetDataPresent(PinFormat) && item.Pin != null ? DragDropEffects.Move : ev.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None; ev.Handled = true; };
+        root.DragOver += (_, ev) => { if (IsGroup(item) && ev.Data.GetDataPresent(DataFormats.FileDrop)) { ev.Effects = DragDropEffects.None; ev.Handled = true; return; } ev.Effects = ev.Data.GetDataPresent(PinFormat) && item.Pin != null ? DragDropEffects.Move : ev.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None; ev.Handled = true; };
         root.Drop += (_, ev) =>
         {
             ev.Handled = true;
@@ -288,7 +292,7 @@ public sealed class DockWindow : OverlayWindow
             {
                 int to = O.Pins.IndexOf(item.Pin); O.Pins.Remove(src.Pin); O.Pins.Insert(Math.Clamp(to, 0, O.Pins.Count), src.Pin); SettingsStore.Save(); _app.SyncDocks();
             }
-            else if (ev.Data.GetData(DataFormats.FileDrop) is string[] f) foreach (var x in f.Take(10)) _app.Report(WindowsActions.Launch(AppOf(item), x));
+            else if (!IsGroup(item) && !IsFolder(item) && ev.Data.GetData(DataFormats.FileDrop) is string[] f) foreach (var x in f.Take(10)) _app.Report(WindowsActions.Launch(AppOf(item), x));
         };
         return it;
     }
@@ -344,7 +348,7 @@ public sealed class DockWindow : OverlayWindow
         // Kimlik ancak Windows'un uygulama listesinde varsa başlatmaya yarar.
         AppId = it.Windows.FirstOrDefault() is { } w ? w.AppId != null && _app.Catalog.NameOf(w.AppId) != null ? w.AppId : w.Exe != null ? _app.Catalog.ByExe(w.Exe)?.AppId ?? "" : "" : ""
     };
-    void LaunchNew(Item it) { ClosePopup(); _app.Report(WindowsActions.Launch(AppOf(it))); }
+    void LaunchNew(Item it) { if (IsGroup(it)) { OpenGroup(it); return; } if (IsFolder(it)) { OpenFolder(it); return; } ClosePopup(); _app.Report(WindowsActions.Launch(AppOf(it))); }
 
     void Click(Item it)
     {
@@ -379,7 +383,7 @@ public sealed class DockWindow : OverlayWindow
     // ---- Pencere listesi ----
     void OpenPopup(Item it)
     {
-        if (it.Windows.Count == 0) { ClosePopup(); return; } _trayOpen = false;
+        if (it.Windows.Count == 0) { ClosePopup(); return; } _trayOpen = _folderOpen = false;
         var sig = it.Key + string.Join("|", it.Windows.Select(w => w.Hwnd + w.Title)) + _app.Shell.Foreground; if (_popup.IsOpen && _popSig == sig) { _popOut = 0; return; }
         _popItem = it; _popOut = 0; _popSig = sig;
         var m = Native.MonitorInfo(_mon).Monitor; bool live = O.Previews && it.Windows.Count <= (int)((Vertical ? m.H / 180.0 : m.W / 250.0) / (Native.Scale(_mon) * S));
@@ -424,7 +428,7 @@ public sealed class DockWindow : OverlayWindow
         var it = _items.Values.FirstOrDefault(i => i.Windows.Count > 0); if (it == null) return (0, 0); _popClose.Stop(); OpenPopup(it); _popClose.Stop(); await System.Threading.Tasks.Task.Delay(500);
         int n = 0; void Walk(DependencyObject d) { if (d is LiveThumb { Working: true }) n++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) Walk(VisualTreeHelper.GetChild(d, i)); } if (_popup.Child != null) Walk(_popup.Child); int w = it.Windows.Count; ClosePopup(); return (n, w);
     }
-    void ClosePopup() { _popSig = ""; _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; _trayOpen = false; }
+    void ClosePopup() { _popSig = ""; _popOpen.Stop(); _popClose.Stop(); _popup.IsOpen = false; _popOut = 0; _trayOpen = _folderOpen = false; _folderGen++; }
 
     // ---- Menüler ----
     void ShowMenu(ContextMenu m)
@@ -436,6 +440,7 @@ public sealed class DockWindow : OverlayWindow
 
     ContextMenu ItemMenu(Item it)
     {
+        if (IsGroup(it) || IsFolder(it)) return PinMenu(it);
         var m = new ContextMenu(); int n = it.Windows.Count;
         m.Items.Add(Ui.Item(n > 0 ? "Yeni pencere" : "Aç", () => LaunchNew(it)));
         if (it.Pin == null) m.Items.Add(Ui.Item("Çubuğa sabitle", () => { var a = AppOf(it); O.Pins.Add(a); SettingsStore.Save(); _app.SyncDocks(); }));
@@ -443,6 +448,7 @@ public sealed class DockWindow : OverlayWindow
         {
             m.Items.Add(Ui.Item("Sabitlemeyi kaldır", () => { O.Pins.Remove(it.Pin); SettingsStore.Save(); _app.SyncDocks(); }));
         }
+        m.Items.Add(GroupMenu(it));
         if (it.Windows.FirstOrDefault()?.Exe is { } exe) m.Items.Add(Ui.Item("Dosya konumunu aç", () => WindowsActions.Open("explorer.exe", $"/select,\"{exe}\"")));
         if (n > 0) m.Items.Add(Ui.Item(n == 1 ? "Pencereyi kapat" : $"{n} pencereyi kapat", () => { foreach (var w in it.Windows.ToList()) Native.Close(w.Hwnd); }));
         return m;
@@ -452,6 +458,8 @@ public sealed class DockWindow : OverlayWindow
     {
         var m = new ContextMenu();
         m.Items.Add(Ui.Item("Çubuk ayarları", () => _app.ShowSettings("cubuk")));
+        m.Items.Add(Ui.Item("Klasör sabitle", () => { var d = new Microsoft.Win32.OpenFolderDialog { Title = "Çubuğa sabitlenecek klasör" }; if (d.ShowDialog() == true && PinFolder(d.FolderName)) { SettingsStore.Save(); _app.SyncDocks(); } }));
+        if (_app.ModeMenu() is { } modes) m.Items.Add(modes);
         m.Items.Add(Ui.Item("Sonraki duvar kağıdı", _app.NextWallpaper));
         m.Items.Add(Ui.Item("Görev Yöneticisi", () => _app.Report(WindowsActions.Open("taskmgr.exe"))));
         m.Items.Add(Ui.Item("Windows ayarları", () => _app.Report(WindowsActions.Open("ms-settings:"))));
@@ -497,6 +505,7 @@ public sealed class DockWindow : OverlayWindow
         if (O.ShowVolume) Status(() => IslandWindow.VolumeIcon(au), "Ses. Tekerlekle ayarla", () => _app.OpenIsland("kontrol", 0x41), null, null, d => au.Set(au.Volume + d * .02));
         if (O.ShowBattery) Status(() => st.Charging ? "battery-charging" : "battery", "Pil", () => WindowsActions.Open("ms-settings:powersleep"), () => $"%{st.Battery}", () => st.HasBattery);
         if (O.ShowBell) Status(() => SettingsStore.Current.Notifications.Quiet ? "bell-off" : "bell", "Bildirimler", () => _app.OpenIsland("bildirim", 0x4E), () => _app.Notices.Unread > 0 ? _app.Notices.Unread.ToString() : "");
+        if (O.ShowModes && SettingsStore.Current.Modes.Count > 0) Status(() => Modes.Active(SettingsStore.Current)?.Icon ?? "layers", "Ortam", () => { var m = new ContextMenu(); foreach (var i in _app.ModeItems()) m.Items.Add(i); ShowMenu(m); });
         if (O.ShowClock)
         {
             var tr = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");

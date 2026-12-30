@@ -12,7 +12,7 @@ using System.Windows.Threading;
 
 namespace Kiyi.UI;
 
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
     readonly App _app; readonly StackPanel _nav = new(); readonly ContentControl _page = new() { Focusable = false };
     readonly DispatcherTimer _commit = new() { Interval = TimeSpan.FromMilliseconds(120) }; string _id = "gorunum";
@@ -20,7 +20,7 @@ public sealed class SettingsWindow : Window
 
     static readonly (string Id, string Title, string Icon)[] Pages =
     {
-        ("gorunum", "Görünüm", "palette"), ("duvar", "Duvar kağıdı", "image"), ("centik", "Çentik", "panel-top"), ("cubuk", "Görev çubuğu", "panel-bottom"), ("baslat", "Başlat", "layout-grid"),
+        ("gorunum", "Görünüm", "palette"), ("duvar", "Duvar kağıdı", "image"), ("ortam", "Ortamlar", "layers"), ("centik", "Çentik", "panel-top"), ("cubuk", "Görev çubuğu", "panel-bottom"), ("baslat", "Başlat", "layout-grid"),
         ("bildirim", "Bildirimler", "bell"), ("araclar", "Masaüstü araçları", "app-window"), ("icerik", "Takvim, hava, söz", "calendar"), ("kisayol", "Kısayollar", "keyboard"), ("genel", "Genel", "settings"),
     };
 
@@ -32,11 +32,12 @@ public sealed class SettingsWindow : Window
         _commit.Tick += (_, _) => { _commit.Stop(); SettingsStore.Commit(); };
         _nav.Margin = new Thickness(14, 18, 10, 14); _nav.Width = 190;
         Content = Ui.Cols("auto,*", _nav, _page);
-        SettingsStore.Changed += OnChanged; app.Updates.Changed += OnUpdate; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; app.Updates.Changed -= OnUpdate; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
+        SettingsStore.Changed += OnChanged; app.Updates.Changed += OnUpdate; app.Video.Changed += OnVideo; Closed += (_, _) => { SettingsStore.Changed -= OnChanged; app.Updates.Changed -= OnUpdate; app.Video.Changed -= OnVideo; if (_commit.IsEnabled) { _commit.Stop(); SettingsStore.Commit(); } };
         SourceInitialized += (_, _) => TitleBar();
     }
     void OnChanged() => TitleBar();
     void OnUpdate() { if (_id == "genel") Rebuild(); }
+    void OnVideo() { if (_id == "duvar") Rebuild(); }
     void TitleBar()
     {
         var c = Theme.C(Cfg.Look.Background); int dark = c.R * .3 + c.G * .59 + c.B * .11 < 128 ? 1 : 0;
@@ -54,10 +55,11 @@ public sealed class SettingsWindow : Window
         }
         var p = Ui.Col(0, Ui.Text(Pages.First(x => x.Id == id).Title, 24, "Text", FontWeights.SemiBold)); p.Margin = new Thickness(18, 18, 26, 26); p.MaxWidth = 700;
         ((FrameworkElement)p.Children[0]).Margin = new Thickness(0, 0, 0, 10);
-        switch (id) { case "gorunum": Look(p); break; case "duvar": Walls(p); break; case "centik": Island(p); break; case "cubuk": Dock(p); break; case "baslat": Start(p); break; case "bildirim": Notify(p); break; case "icerik": Extras(p); break; case "araclar": WidgetPage(p); break; case "kisayol": Keys(p); break; default: General(p); break; }
+        switch (id) { case "gorunum": Look(p); break; case "duvar": Walls(p); break; case "ortam": ModePage(p); break; case "centik": Island(p); break; case "cubuk": Dock(p); break; case "baslat": Start(p); break; case "bildirim": Notify(p); break; case "icerik": Extras(p); break; case "araclar": WidgetPage(p); break; case "kisayol": Keys(p); break; default: General(p); break; }
         _page.Content = Ui.Scroll(p);
     }
     public void ScrollToEnd() => (_page.Content as ScrollViewer)?.ScrollToEnd();
+    public void ScrollTo(double y) { UpdateLayout(); (_page.Content as ScrollViewer)?.ScrollToVerticalOffset(y); }
     void Rebuild() => Dispatcher.BeginInvoke(() => { var y = (_page.Content as ScrollViewer)?.VerticalOffset ?? 0; Go(_id); (_page.Content as ScrollViewer)?.ScrollToVerticalOffset(y); });
     void Later() { _commit.Stop(); _commit.Start(); }
 
@@ -121,6 +123,8 @@ public sealed class SettingsWindow : Window
         Toggle(p, "Bulanık cam", "Çubuğun ve Başlat'ın arkası buzlu cam gibi görünür. Windows'ta saydamlık efektleri açık olmalı.", () => o.Glass, v => o.Glass = v);
         Toggle(p, "Renkleri duvar kağıdından al", "Duvar kağıdı değişince renkler de değişir. Yukarıdaki renklerin kapatınca geri gelir.", () => o.FromWallpaper, v => o.FromWallpaper = v);
         Range(p, "Opaklık", null, .3, 1, .01, () => o.Opacity, v => o.Opacity = v, Pc);
+        Head(p, "Windows'un koyu modu");
+        Toggle(p, "Güneş batınca koyu mod", SunService.Ready ? o.SunDark ? SunService.Next() ?? "Bu şehirde bugün güneş doğmuyor ya da batmıyor." : $"{Cfg.Weather.City} için gün batımında açılır, gün doğumunda kapanır." : "Önce Takvim, hava, söz sayfasından şehrini seç.", () => o.SunDark && SunService.Ready, v => o.SunDark = v && SunService.Ready, true);
         Head(p, "Yazı ve boyut");
         Choice(p, "Yazı tipi", null, () => o.Font, v => o.Font = v, false, ("Segoe UI Variable Text", "Segoe"), ("Bahnschrift", "Bahnschrift"), ("Georgia", "Georgia"), ("Cascadia Mono", "Cascadia"));
         Range(p, "Arayüz boyutu", null, .8, 1.5, .05, () => o.Scale, v => o.Scale = v, Pc);
@@ -160,6 +164,8 @@ public sealed class SettingsWindow : Window
             if (!o.Categories.Remove(id)) o.Categories.Add(id); else if (o.Categories.Count == 0) o.Categories.Add(id); // en az biri seçili kalsın
             SettingsStore.Commit();
         }));
+
+        Head(p, "Hareketli duvar kağıdı"); VideoPart(p, o);
 
         Head(p, "Seçki"); var body = new StackPanel(); void Show() { _pg = 1; Gallery(body, Do); }
         p.Children.Add(Chips(WallpaperFeeds.All.Select(c => (c.Id, c.Title)), id => id == _cat, id => { _cat = id; Show(); }));
@@ -222,6 +228,9 @@ public sealed class SettingsWindow : Window
         Toggle(p, "Tam ekranda gizle", "Oyun ve videoda kaybolur.", () => o.HideInFullscreen, v => o.HideInFullscreen = v);
         Toggle(p, "Çalan müziği göster", null, () => o.ShowMedia, v => o.ShowMedia = v); Toggle(p, "Ses değişince göster", null, () => o.VolumePopup, v => o.VolumePopup = v);
         Toggle(p, "Olayları göster", "Caps Lock, mikrofon, kulaklık bağlanması ve şarj.", () => o.Events, v => o.Events = v);
+        Toggle(p, "Müzik çubukları sesle oynasın", "Yalnızca sesin düzeyine bakılır, ses kaydedilmez. Pilde kapanır.", () => o.LiveBars, v => o.LiveBars = v);
+        Toggle(p, "Kamera ve mikrofon uyarısı", "Bir uygulama kullanırken renkli nokta ve uygulamanın adı görünür: yeşil kamera, turuncu mikrofon.", () => o.Privacy, v => o.Privacy = v);
+        Toggle(p, "Panoda resimleri de tut", "Son 12 resim bellekte durur. Sabitlemediklerin diske yazılmaz.", () => o.ClipImages, v => o.ClipImages = v);
         Toggle(p, "24 saat biçimi", null, () => o.Clock24h, v => o.Clock24h = v); Toggle(p, "Saniyeyi göster", null, () => o.ShowSeconds, v => o.ShowSeconds = v);
         Head(p, "Sayfalar"); Note(p, "Açık olanlar çentikte bu sırayla görünür.");
         foreach (var id in o.Pages.Concat(IslandPages.All.Except(o.Pages)).ToList())
@@ -239,6 +248,8 @@ public sealed class SettingsWindow : Window
         var o = Cfg.Widgets; Note(p, "Duvar kağıdının üstünde, pencerelerin altında dururlar. Sürükleyerek taşı, sağ tıklayarak boyutunu değiştir.");
         foreach (var (k, name, hint) in new[] { (WidgetKind.Saat, "Saat ve tarih", (string?)null), (WidgetKind.Hava, "Hava durumu", Cfg.Weather.City.Length > 0 ? Cfg.Weather.City : "Önce şehrini seçmen gerekir."), (WidgetKind.Muzik, "Müzik", "Çalan parça ve denetimleri."), (WidgetKind.Not, "Notlar", "Çentikteki not defterinin aynısı.") })
         { var w = o.Items.First(x => x.Kind == k); Toggle(p, name, hint, () => w.On, v => w.On = v); }
+        Head(p, "Masaüstü simgeleri");
+        Toggle(p, "Boş yere çift tıklayınca gizle", "Bir daha çift tıklayınca geri gelir. Bunun için Kıyı fare tıklamalarını izler; yalnızca boş masaüstüne çift tıklamaya bakar, hiçbirini kaydetmez.", () => Cfg.HideIconsOnDoubleClick, v => Cfg.HideIconsOnDoubleClick = v);
         Head(p, "Görünüm");
         Choice(p, "Arka plan", null, () => o.Style, v => o.Style = v, false, (WidgetStyle.Kart, "Kart"), (WidgetStyle.Yalin, "Yalnızca yazı"));
         Toggle(p, "Yerlerini kilitle", "Yanlışlıkla sürüklenmesinler.", () => o.Locked, v => o.Locked = v);
@@ -257,11 +268,13 @@ public sealed class SettingsWindow : Window
         Head(p, "Davranış");
         Toggle(p, "Üstüne gelince büyüt", null, () => o.Magnify, v => o.Magnify = v, true); if (o.Magnify) Range(p, "Büyütme oranı", null, 1, 2, .05, () => o.MagnifyAmount, v => o.MagnifyAmount = v, v => $"{v:0.00}x");
         Toggle(p, "Otomatik gizle", "İmleci kenara götürünce çıkar.", () => o.AutoHide, v => o.AutoHide = v); Toggle(p, "Tüm ekranlarda göster", "Her çubuk kendi ekranındaki pencereleri gösterir.", () => o.AllMonitors, v => o.AllMonitors = v); Toggle(p, "Canlı pencere önizlemesi", "Simgenin üstüne gelince pencerenin küçük görüntüsü çıkar.", () => o.Previews, v => o.Previews = v); Toggle(p, "Okunmamış bildirim sayısı", "Simgenin köşesinde görünür, uygulamayı açınca silinir.", () => o.ShowBadges, v => o.ShowBadges = v); Toggle(p, "Pencere adlarını yaz", "Yalnızca alt ve üst kenarda.", () => o.ShowLabels, v => o.ShowLabels = v);
+        Head(p, "Gruplar ve klasörler"); PinPart(p, o);
         Head(p, "Çubukta neler olsun");
         Toggle(p, "Başlat düğmesi", null, () => o.ShowStart, v => o.ShowStart = v, true);
         if (o.ShowStart) Choice(p, "Başlat simgesi", null, () => o.StartIcon, v => o.StartIcon = v, false, (StartIcon.Windows, "Mavi pencere"), (StartIcon.Vurgu, "Vurgu renginde"), (StartIcon.Izgara, "Izgara"));
         Toggle(p, "Saat ve tarih", null, () => o.ShowClock, v => o.ShowClock = v); Toggle(p, "Ses", null, () => o.ShowVolume, v => o.ShowVolume = v); Toggle(p, "Ağ", null, () => o.ShowNetwork, v => o.ShowNetwork = v);
         Toggle(p, "Pil", null, () => o.ShowBattery, v => o.ShowBattery = v); Toggle(p, "Bildirimler", null, () => o.ShowBell, v => o.ShowBell = v); Toggle(p, "Masaüstünü göster", null, () => o.ShowDesktopButton, v => o.ShowDesktopButton = v);
+        if (Cfg.Modes.Count > 0) Toggle(p, "Ortam düğmesi", "Tek tıkla ortam değiştirir.", () => o.ShowModes, v => o.ShowModes = v);
         Toggle(p, "Sistem tepsisi düğmesi", "Tepsi simgelerine ulaştırır.", () => o.ShowTrayButton, v => o.ShowTrayButton = v, true);
         if (o.ShowTrayButton) Toggle(p, "Tepsi simgeleri Kıyı'da açılsın", "Kapalıyken düğme Windows görev çubuğunu 8 saniyeliğine gösterir.", () => o.TrayIcons, v => o.TrayIcons = v);
     }
@@ -273,6 +286,9 @@ public sealed class SettingsWindow : Window
         Range(p, "Genişlik", null, 420, 900, 10, () => o.Width, v => o.Width = v, Px); Range(p, "Yükseklik", null, 400, 900, 10, () => o.Height, v => o.Height = v, Px); Range(p, "Sütun sayısı", null, 4, 9, 1, () => o.Columns, v => o.Columns = (int)v, v => $"{v:0}");
         Toggle(p, "Aramada dosyaları göster", "Windows'un kendi arama dizinini kullanır, bilgisayarından dışarı bir şey gitmez.", () => o.FileSearch, v => o.FileSearch = v);
         Toggle(p, "Aramada web seçeneğini göster", "Google araması yalnızca sen seçince açılır.", () => o.WebSearch, v => o.WebSearch = v);
+        Toggle(p, "Aramada döviz çevir", "\"50 dolar\" yazınca Merkez Bankası'nın günlük kuru indirilir. Yazdığın tutar gönderilmez.", () => o.Currency, v => o.Currency = v);
+        Toggle(p, "Son kapatılan uygulamalar", "Uygulama yeniden açılır, içindeki belge geri gelmez. Liste diske yazılmaz.", () => o.Recent, v => o.Recent = v);
+        Head(p, "Hazır metinler ve bağlantılar"); SnipPart(p);
         var b = Ui.Button("Başlat'ı aç", () => _app.ToggleStart(null, true), "Primary"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 14, 0, 0); p.Children.Add(b);
     }
 
@@ -385,12 +401,12 @@ public sealed class SettingsWindow : Window
         }, "Soft");
         Row(p, "Ayar dosyası", "Tema, çentik, çubuk ve kısayolların hepsi. Notların dahil değildir.", Ui.Row(8, ex, im));
         Row(p, "Veri klasörü", SettingsStore.Folder, Ui.Button("Klasörü aç", () => _app.Report(WindowsActions.Open(SettingsStore.Folder)), "Soft"));
-        Row(p, "Varsayılana dön", "Sabitlediğin uygulamalar kalır.", Ui.Button("Sıfırla", () =>
+        Row(p, "Varsayılana dön", "Sabitlediğin uygulamalar ve ortamların kalır.", Ui.Button("Sıfırla", () =>
         {
             if (MessageBox.Show(this, "Tüm görünüm ve davranış ayarları varsayılana dönsün mü?", "Kıyı", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; n.Wallpaper.Folder = Cfg.Wallpaper.Folder; SettingsStore.Replace(n); Rebuild();
+            var n = new Settings { FirstRunDone = true }; n.Dock.Pins = Cfg.Dock.Pins; n.Dock.PinsSeeded = true; n.Start.Pins = Cfg.Start.Pins; n.Modes = Cfg.Modes; n.Wallpaper.Folder = Cfg.Wallpaper.Folder; SettingsStore.Replace(n); Rebuild();
         }, "Soft"));
-        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), eklediysen takvim adresin, güncelleme için GitHub. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
+        Head(p, "Hakkında"); Note(p, $"Kıyı {typeof(App).Assembly.GetName().Version?.ToString(3)}. Hesap istemez, kişisel veri göndermez. İnternete yalnızca kullandığın özellikler bağlanır: duvar kağıdı (Wallhaven, Bing), şehir seçtiysen hava durumu (Open-Meteo), açtıysan şarkı sözü (LRCLIB), aramaya para tutarı yazınca kur (Merkez Bankası), eklediysen takvim adresin, güncelleme için GitHub. Simgeler: Lucide (ISC). Sistem tepsisi: ManagedShell (Apache 2.0).");
         var q = Ui.Button("Kıyı'dan çık", _app.Quit, "Soft"); q.HorizontalAlignment = HorizontalAlignment.Left; q.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(q);
     }
 }

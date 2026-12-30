@@ -96,6 +96,31 @@ Directory.Delete(SettingsStore.Folder, true);
     Eq(Logic.Fills((-8, -8, 1928, 1088), m, m, true), false, "yer ayrılmamışken büyütülmüş pencere tam ekran değil");
 }
 
+// Birim, para, sayaç, kısa bağlantı, güneş
+{
+    string? C(string q) => Finder.Convert(q)?.Result;
+    Eq(C("5 km"), "3,1069 mil", "km varsayılanı"); Eq(C("5km kaç m"), "5.000 m", "istenen birim"); Eq(C("1.250,5 kg"), "2.756,88 lb", "Türkçe sayı"); Eq(C("100 f"), "37,7778 °C", "sıcaklık"); Eq(C("-10 derece"), "14 °F", "eksi derece"); Eq(C("2 hafta gün"), "14 gün", "süre çevirisi");
+    foreach (var s in new[] { "5 km kg", "km", "5", "5 elma", "3 m hesap", "10 dk", "7zip", "2+2" }) Eq(C(s), null, "çeviri değil: " + s);
+    Eq(Finder.Currency("50 dolar"), new(50, "USD", null), "dolar"); Eq(Finder.Currency("$1.500 kaç tl"), new(1500, "USD", "TRY"), "simge başta"); Eq(Finder.Currency("2 bin euro"), new(2000, "EUR", null), "bin"); Eq(Finder.Currency("100 kanada doları"), new(100, "CAD", null), "iki sözcük"); Eq(Finder.Currency("100 TL'ye dolar"), new(100, "TRY", "USD"), "ek atılır"); Eq(Finder.Currency("dolar"), null, "sayısız");
+    Eq(Finder.Timer("10 dk")?.TotalMinutes, 10.0, "sayaç"); Eq(Finder.Timer("sayaç 25")?.TotalMinutes, 25.0, "adıyla sayaç"); Eq(Finder.Timer("1,5 saat")?.TotalMinutes, 90.0, "buçuk saat"); Eq(Finder.Timer("3 gün"), null, "uzun sayaç yok"); Eq(Finder.Timer("25"), null, "yalnız sayı sayaç değil");
+    Eq(Finder.Link("github.com/a"), "https://github.com/a", "şemasız adres"); foreach (var s in new[] { "file:///c:/x.exe", "javascript:alert(1)", "a@b.com", "TR12 0001", "merhaba", "C:\\x.exe" }) Eq(Finder.Link(s), null, "adres değil: " + s);
+    var kur = RateFeeds.Parse("""<?xml version="1.0" encoding="UTF-8"?><Tarih_Date Tarih="04.09.2026" Date="09/04/2026"><Currency Kod="USD" CurrencyCode="USD"><Unit>1</Unit><ForexBuying>48.2326</ForexBuying></Currency><Currency CurrencyCode="JPY"><Unit>100</Unit><ForexBuying>32.5</ForexBuying></Currency><Currency CurrencyCode="XDR"><Unit>1</Unit><ForexBuying></ForexBuying></Currency></Tarih_Date>""");
+    Eq(kur.Convert(50, "USD", "TRY"), 50 * 48.2326, "dolar kaç lira"); Eq(Math.Round(kur.Convert(1, "JPY", "TRY")!.Value, 4), .325, "yüzlük birim"); Eq(kur.Convert(1, "EUR", "TRY"), null, "olmayan kur"); Eq(kur.Date, new DateTime(2026, 9, 4), "kur tarihi");
+    DateTime U(int m, int d, int h, int mi) => new(2026, m, d, h, mi, 0, DateTimeKind.Utc); double mins(DateTime? a, DateTime b) => Math.Abs((a!.Value - b).TotalMinutes);
+    // İstanbul: 21 Haziran batış 20.39, 21 Aralık batış 17.38, doğuş 8.25 (UTC+3)
+    Eq(mins(Sun.Next(41.01, 28.98, U(6, 21, 12, 0)), U(6, 21, 17, 39)) < 4, true, "yaz batışı"); Eq(mins(Sun.Next(41.01, 28.98, U(12, 21, 12, 0)), U(12, 21, 14, 38)) < 4, true, "kış batışı"); Eq(mins(Sun.Next(41.01, 28.98, U(12, 21, 0, 0)), U(12, 21, 5, 25)) < 4, true, "kış doğuşu"); Eq(Sun.Next(78, 15, U(12, 21, 12, 0)), null, "kutup gecesi");
+}
+
+// Grup, klasör ve ortamlar
+{
+    var s = SettingsStore.Parse("""{"Dock":{"Pins":[{"Kind":"Grup","Name":"İş","Apps":[{"Path":"a.exe"},{"Kind":"Klasor","Path":"C:\\x"}]},{"Kind":"Grup","Name":"boş","Apps":[]},{"Kind":"Klasor","Path":"C:\\İndirilenler"},{"Kind":"Klasor"}]},"Start":{"Pins":[{"Kind":"Klasor","Path":"C:\\x"}]},"Mode":"yok"}""");
+    Eq(s.Dock.Pins.Count, 2, "boş grup ve yolsuz klasör atılır"); Eq(s.Dock.Pins[0].Apps!.Count, 1, "grupta yalnızca uygulama"); Eq(s.Start.Pins.Count, 0, "Başlat'ta klasör olmaz"); Eq(s.Mode, "", "olmayan ortam"); Eq(Logic.SameApp(s.Dock.Pins[1], null, @"C:\İndirilenler"), false, "klasör pencereyle eşleşmez");
+    s.Look.Accent = "#112233"; s.Wallpaper.Main = "sehir"; Modes.AddReady(s, n => ("#000000", "#FFFFFF", "#ABCDEF")); s.Normalize(); Eq(string.Join(",", s.Modes.Select(m => m.Name)), "Günlük,İş,Oyun,Film", "hazır ortamlar"); Eq(Modes.Active(s)!.Name, "Günlük", "eski hal korunur");
+    var film = s.Modes[3]; Eq(Modes.Switch(s, film.Id), true, "ortama geç"); Eq((s.Look.Accent, s.Wallpaper.Main, s.Dock.AutoHide, s.Notifications.Quiet), ("#ABCDEF", "sehirgece", true, true), "film uygulanır"); s.Dock.Pins.RemoveAt(0);
+    Modes.Switch(s, s.Modes[0].Id); Eq((s.Look.Accent, s.Dock.Pins.Count, s.Dock.AutoHide), ("#112233", 2, false), "günlük aynen geri gelir"); Eq(film.Pins.Count, 1, "ortamda yapılan değişiklik ortama yazılır"); Eq(Modes.Switch(s, "yok"), false, "olmayan ortama geçilmez");
+    var geri = SettingsStore.Parse(System.Text.Json.JsonSerializer.Serialize(s, SettingsStore.Json)); Eq(geri.Modes.Count, 4, "ortamlar kaydedilir"); Eq(geri.Mode, s.Modes[0].Id, "etkin ortam kaydedilir");
+}
+
 // Takvim (.ics)
 {
     string Cal(string body) => "BEGIN:VCALENDAR\r\n" + body.Replace("\n", "\r\n") + "\r\nEND:VCALENDAR";

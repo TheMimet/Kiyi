@@ -106,9 +106,15 @@
   <Style TargetType="MenuItem">
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontSize" Value="13"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-      <Border x:Name="b" CornerRadius="7" Padding="11,7" Background="Transparent"><ContentPresenter ContentSource="Header" MaxWidth="320"/></Border>
+      <Border x:Name="b" CornerRadius="7" Padding="11,7" Background="Transparent"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <ContentPresenter ContentSource="Header" MaxWidth="320" HorizontalAlignment="Left"/>
+        <Path x:Name="ok" Grid.Column="1" Visibility="Collapsed" Margin="18,0,0,0" VerticalAlignment="Center" Data="M0 0L4 4L0 8" Stroke="{DynamicResource DimBrush}" StrokeThickness="1.5"/>
+        <Popup x:Name="PART_Popup" Grid.Column="1" Placement="Right" HorizontalOffset="8" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+          <Border CornerRadius="11" Padding="5" Background="{DynamicResource SolidBrush}" BorderBrush="{DynamicResource TrackBrush}" BorderThickness="1"><ItemsPresenter/></Border>
+        </Popup></Grid></Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+        <Trigger Property="HasItems" Value="True"><Setter TargetName="ok" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>

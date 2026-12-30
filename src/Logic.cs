@@ -86,11 +86,11 @@ public static class Logic
     }
 
     public static bool SameApp(PinnedApp pin, string? appId, string? exePath) =>
-        GroupKey(string.IsNullOrEmpty(pin.AppId) ? null : pin.AppId, pin.Path) == GroupKey(appId, exePath)
-        || (pin.AppId.Length > 0 && string.Equals(pin.AppId, appId, StringComparison.OrdinalIgnoreCase));
+        pin.Kind == PinKind.Uygulama && (GroupKey(string.IsNullOrEmpty(pin.AppId) ? null : pin.AppId, pin.Path) == GroupKey(appId, exePath)
+        || (pin.AppId.Length > 0 && string.Equals(pin.AppId, appId, StringComparison.OrdinalIgnoreCase)));
 
     // ---- Arama ----
-    static string Fold(string s)
+    public static string Fold(string s)
     {
         var sb = new StringBuilder();
         foreach (var c in s.Replace('ı', 'i').Replace('İ', 'i').Normalize(NormalizationForm.FormD))

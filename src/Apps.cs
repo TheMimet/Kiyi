@@ -66,9 +66,14 @@ public static class IconService
     static readonly Guid Iid = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
     /// <summary>Arayüz iş parçacığından çağrılır; simge hazır olunca geri döner.</summary>
-    public static void Get(string? path, string? appId, IntPtr hwnd, Action<ImageSource?> done)
+    public static void Get(string? path, string? appId, IntPtr hwnd, Action<ImageSource?> done) => Get(path, appId, hwnd, done, Logic.GroupKey(appId, path));
+    /// <summary>Dosya simgesi. Aynı türdeki dosyalar tek simgeyi paylaşır, bellek dosya sayısıyla büyümez.</summary>
+    public static void File(string path, bool dir, Action<ImageSource?> done)
     {
-        var key = Logic.GroupKey(appId, path);
+        var ext = Path.GetExtension(path).ToLowerInvariant(); bool own = dir || ext is ".exe" or ".lnk" or ".ico" or ".url" or ""; Get(path, null, default, done, own ? Logic.GroupKey(null, path) : "ext:" + ext);
+    }
+    static void Get(string? path, string? appId, IntPtr hwnd, Action<ImageSource?> done, string key)
+    {
         if (Cache.TryGetValue(key, out var hit)) { done(hit); return; }
         if (Waiting.TryGetValue(key, out var w)) { w.Add(done); return; }
         Waiting[key] = new() { done };

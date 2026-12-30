@@ -50,6 +50,7 @@ public static unsafe class Native
     [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string s);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern bool SendNotifyMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32")] public static extern bool RegisterShellHookWindow(IntPtr h);
     [DllImport("user32")] public static extern bool DeregisterShellHookWindow(IntPtr h);
     [DllImport("user32")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
