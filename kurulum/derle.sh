@@ -1,6 +1,6 @@
 #!/bin/bash
 # Yayın klasöründen tek dosyalık kurulum üretir. Gereken: makensis (NSIS 3).
-# Örnek: kurulum/derle.sh publish 1.1.0 Kiyi-Kurulum.exe
+# Örnek: kurulum/derle.sh publish 1.2.0 Kiyi-Kurulum.exe
 set -euo pipefail
 yayin=$(realpath "$1"); surum=$2; cikti=$(realpath -m "$3"); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 cd "$yayin"
